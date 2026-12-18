@@ -359,30 +359,44 @@
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
                 <div style="padding: 12px; background: rgba(255,255,255,0.02); border-radius: 10px; border: 1px solid rgba(255,255,255,0.05);">
                     <span style="font-size: 0.78rem; color: #9ca3af;">1. 成交量突波 (Volume Spike)</span>
-                    <div style="font-weight: bold; color: var(--success-color); margin-top: 6px; display: flex; align-items: center; justify-content: space-between;">
-                        <span>PASSED 🛡️</span>
-                        <span id="ind-filter-vol" style="font-size: 0.8rem; color: #f0f6fc;">Vol >= 1.5x MA20</span>
+                    <div style="font-weight: bold; margin-top: 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                        <span id="status-filter-vol" style="color: var(--success-color);">--</span>
+                        <span id="ind-filter-vol" style="font-size: 0.78rem; color: #f0f6fc; text-align: right;">--</span>
                     </div>
                 </div>
                 <div style="padding: 12px; background: rgba(255,255,255,0.02); border-radius: 10px; border: 1px solid rgba(255,255,255,0.05);">
                     <span style="font-size: 0.78rem; color: #9ca3af;">2. 動能門檻 (Momentum)</span>
-                    <div style="font-weight: bold; color: var(--success-color); margin-top: 6px; display: flex; align-items: center; justify-content: space-between;">
-                        <span>PASSED 🛡️</span>
-                        <span id="ind-filter-mom" style="font-size: 0.8rem; color: #f0f6fc;">Mom >= 0.05%</span>
+                    <div style="font-weight: bold; margin-top: 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                        <span id="status-filter-mom" style="color: var(--success-color);">--</span>
+                        <span id="ind-filter-mom" style="font-size: 0.78rem; color: #f0f6fc; text-align: right;">--</span>
                     </div>
                 </div>
                 <div style="padding: 12px; background: rgba(255,255,255,0.02); border-radius: 10px; border: 1px solid rgba(255,255,255,0.05);">
                     <span style="font-size: 0.78rem; color: #9ca3af;">3. VWAP 均價線 (VWAP Align)</span>
-                    <div style="font-weight: bold; color: var(--success-color); margin-top: 6px; display: flex; align-items: center; justify-content: space-between;">
-                        <span>PASSED 🛡️</span>
-                        <span id="ind-filter-vwap" style="font-size: 0.8rem; color: #f0f6fc;">Price Aligned</span>
+                    <div style="font-weight: bold; margin-top: 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                        <span id="status-filter-vwap" style="color: var(--success-color);">--</span>
+                        <span id="ind-filter-vwap" style="font-size: 0.78rem; color: #f0f6fc; text-align: right;">--</span>
                     </div>
                 </div>
                 <div style="padding: 12px; background: rgba(255,255,255,0.02); border-radius: 10px; border: 1px solid rgba(255,255,255,0.05);">
                     <span style="font-size: 0.78rem; color: #9ca3af;">4. 過度延伸保護 (Over-Extension)</span>
-                    <div style="font-weight: bold; color: var(--success-color); margin-top: 6px; display: flex; align-items: center; justify-content: space-between;">
-                        <span>PASSED 🛡️</span>
-                        <span id="ind-filter-over" style="font-size: 0.8rem; color: #f0f6fc;">Dist Normal</span>
+                    <div style="font-weight: bold; margin-top: 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                        <span id="status-filter-over" style="color: var(--success-color);">--</span>
+                        <span id="ind-filter-over" style="font-size: 0.78rem; color: #f0f6fc; text-align: right;">--</span>
+                    </div>
+                </div>
+                <div style="padding: 12px; background: rgba(255,255,255,0.02); border-radius: 10px; border: 1px solid rgba(255,255,255,0.05);">
+                    <span style="font-size: 0.78rem; color: #9ca3af;">5. Price Action K 線型態</span>
+                    <div style="font-weight: bold; margin-top: 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                        <span id="status-filter-pa" style="color: #9ca3af;">--</span>
+                        <span id="ind-filter-pa" style="font-size: 0.78rem; color: #f0f6fc; text-align: right;">--</span>
+                    </div>
+                </div>
+                <div style="padding: 12px; background: rgba(255,255,255,0.02); border-radius: 10px; border: 1px solid rgba(255,255,255,0.05);">
+                    <span style="font-size: 0.78rem; color: #9ca3af;">6. 開盤區間結構 (Range Struct)</span>
+                    <div style="font-weight: bold; margin-top: 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                        <span id="status-filter-rng" style="color: #9ca3af;">--</span>
+                        <span id="ind-filter-rng" style="font-size: 0.78rem; color: #f0f6fc; text-align: right;">--</span>
                     </div>
                 </div>
             </div>
@@ -477,11 +491,65 @@
             setText('ind-orb-vol-ratio', entryInd.vol_ratio || 'N/A');
             setText('ind-orb-session', entryInd.session || 'N/A');
 
-            // Filter verification panel metrics
-            setText('ind-filter-vol', 'PASSED 🛡️ (>= 1.5x)', 'var(--success-color)');
-            setText('ind-filter-mom', 'PASSED 🛡️ (>= 門檻)', 'var(--success-color)');
-            setText('ind-filter-vwap', 'PASSED 🛡️ (順勢對齊)', 'var(--success-color)');
-            setText('ind-filter-over', 'PASSED 🛡️ (未過度延伸)', 'var(--success-color)');
+            // Filter verification panel metrics (真實數值渲染，舊紀錄向下相容)
+            const fd = entryInd.filter_details;
+            const applyStatusBadge = (elId, statusStr) => {
+                if (statusStr === 'PASSED') setText(elId, 'PASSED 🛡️', 'var(--success-color)');
+                else if (statusStr === 'DISABLED') setText(elId, '未啟用', '#9ca3af');
+                else if (statusStr === 'SKIPPED') setText(elId, '略過 (無數據)', '#fbbf24');
+                else setText(elId, statusStr || 'N/A', '#9ca3af');
+            };
+
+            if (fd) {
+                const v = fd.volume_spike || {};
+                applyStatusBadge('status-filter-vol', v.status);
+                setText('ind-filter-vol', v.enabled
+                    ? `${v.vol_ratio !== null && v.vol_ratio !== undefined ? v.vol_ratio + 'x' : '--'} (量 ${v.current_volume} / MA${v.vol_ma_period || 20} ${v.vol_ma}, 門檻 ${v.threshold}x)`
+                    : '未啟用');
+
+                const m = fd.momentum || {};
+                applyStatusBadge('status-filter-mom', m.status);
+                setText('ind-filter-mom', m.enabled
+                    ? `${m.mom_pct !== null && m.mom_pct !== undefined ? m.mom_pct.toFixed(3) + '%' : '--'} (門檻 ${m.threshold_pct !== undefined ? m.threshold_pct.toFixed(3) + '%' : '--'})`
+                    : '未啟用');
+
+                const vw = fd.vwap || {};
+                applyStatusBadge('status-filter-vwap', vw.status);
+                setText('ind-filter-vwap', vw.enabled
+                    ? `價 ${vw.price} vs VWAP ${vw.vwap}`
+                    : '未啟用');
+
+                const ov = fd.over_extension || {};
+                applyStatusBadge('status-filter-over', ov.status);
+                setText('ind-filter-over', ov.enabled
+                    ? `延伸 ${ov.distance !== null && ov.distance !== undefined ? ov.distance : '--'} 點 (限 ATR:${ov.limit_atr ?? '--'} / ORB:${ov.limit_orb ?? '--'})`
+                    : '未啟用');
+
+                const pa = fd.price_action || {};
+                applyStatusBadge('status-filter-pa', pa.status);
+                setText('ind-filter-pa', pa.enabled
+                    ? `實體比 ${pa.body_ratio !== null && pa.body_ratio !== undefined ? Math.round(pa.body_ratio * 100) + '%' : '--'} (門檻 ${Math.round((pa.min_body_ratio || 0) * 100)}%)`
+                    : '未啟用');
+
+                const rn = fd.range_structure || {};
+                applyStatusBadge('status-filter-rng', rn.status);
+                setText('ind-filter-rng', rn.enabled
+                    ? `區間 ${rn.orb_range ?? '--'} 點 (${rn.ratio_atr !== null && rn.ratio_atr !== undefined ? rn.ratio_atr + 'x ATR' : '--'})`
+                    : '未啟用');
+            } else {
+                applyStatusBadge('status-filter-vol', 'PASSED');
+                setText('ind-filter-vol', entryInd.vol_ratio || 'N/A');
+                applyStatusBadge('status-filter-mom', 'PASSED');
+                setText('ind-filter-mom', entryInd.momentum || 'N/A');
+                applyStatusBadge('status-filter-vwap', 'PASSED');
+                setText('ind-filter-vwap', entryInd.vwap ? `VWAP ${entryInd.vwap}` : '舊版紀錄');
+                applyStatusBadge('status-filter-over', 'PASSED');
+                setText('ind-filter-over', '舊版紀錄');
+                applyStatusBadge('status-filter-pa', 'DISABLED');
+                setText('ind-filter-pa', '未紀錄');
+                applyStatusBadge('status-filter-rng', 'DISABLED');
+                setText('ind-filter-rng', '未紀錄');
+            }
 
             // Exit metrics
             setText('ind-exit-reason', tradeData.reason || '強制收盤平倉', isWin ? 'var(--success-color)' : 'var(--danger-color)');

@@ -204,7 +204,7 @@ class SMCBacktestSimulator:
     台指期專業回測核心。
     """
     def __init__(self, df_merged, start_capital=1000000.0, contract_type='MTX'):
-        self.df = df_merged.copy()
+        self.df = df_merged.copy().reset_index(drop=True)
         self.start_capital = start_capital
         self.contract_type = contract_type
         
@@ -218,9 +218,46 @@ class SMCBacktestSimulator:
         self.tax_rate = 0.00002
         self.risk_pct = 0.01
 
-        # 為了計算反向 OB 止盈 (Opposite OB TP)，將大週期 OB 邊界向前填充 (ffill)
-        self.ob_b_top_ffill = self.df['htf_ob_bullish_top'].ffill().values
-        self.ob_s_bottom_ffill = self.df['htf_ob_bearish_bottom'].ffill().values
+        self._df_len = len(self.df)
+        if self._df_len > 0:
+            self._opens = self.df['open'].to_numpy(dtype=float) if 'open' in self.df.columns else self.df['close'].to_numpy(dtype=float)
+            self._highs = self.df['high'].to_numpy(dtype=float)
+            self._lows = self.df['low'].to_numpy(dtype=float)
+            self._closes = self.df['close'].to_numpy(dtype=float)
+            self._py_times = pd.to_datetime(self.df['datetime']).tolist()
+            self._sessions = self.df['session'].astype(str).tolist()
+
+            self._htf_sweep_low = self.df['htf_sweep_low'].fillna(False).to_numpy(dtype=bool)
+            self._htf_sweep_high = self.df['htf_sweep_high'].fillna(False).to_numpy(dtype=bool)
+            self._htf_ob_b_top = self.df['htf_ob_bullish_top'].to_numpy(dtype=float)
+            self._htf_ob_b_bottom = self.df['htf_ob_bullish_bottom'].to_numpy(dtype=float)
+            self._htf_ob_s_top = self.df['htf_ob_bearish_top'].to_numpy(dtype=float)
+            self._htf_ob_s_bottom = self.df['htf_ob_bearish_bottom'].to_numpy(dtype=float)
+            self._htf_pdh = self.df['htf_pdh'].to_numpy(dtype=float)
+            self._htf_pdl = self.df['htf_pdl'].to_numpy(dtype=float)
+            self._htf_last_piv_h = self.df['htf_last_pivot_h'].to_numpy(dtype=float)
+            self._htf_last_piv_l = self.df['htf_last_pivot_l'].to_numpy(dtype=float)
+
+            self._ltf_choch_b = self.df['ltf_choch_bullish'].fillna(False).to_numpy(dtype=bool)
+            self._ltf_choch_s = self.df['ltf_choch_bearish'].fillna(False).to_numpy(dtype=bool)
+            self._ltf_fvg_b = self.df['ltf_fvg_bullish'].fillna(False).to_numpy(dtype=bool)
+            self._ltf_fvg_s = self.df['ltf_fvg_bearish'].fillna(False).to_numpy(dtype=bool)
+            self._ltf_fvg_b_top = self.df['ltf_fvg_bull_top'].to_numpy(dtype=float)
+            self._ltf_fvg_b_bottom = self.df['ltf_fvg_bull_bottom'].to_numpy(dtype=float)
+            self._ltf_fvg_s_top = self.df['ltf_fvg_bear_top'].to_numpy(dtype=float)
+            self._ltf_fvg_s_bottom = self.df['ltf_fvg_bear_bottom'].to_numpy(dtype=float)
+            self._ltf_last_pivot_h = self.df['last_pivot_h'].to_numpy(dtype=float)
+            self._ltf_last_pivot_l = self.df['last_pivot_l'].to_numpy(dtype=float)
+
+            self._ltf_sweep_l = ((self.df['low'] < self.df['last_pivot_l'].shift(1)) & (self.df['close'] > self.df['last_pivot_l'].shift(1))).fillna(False).to_numpy(dtype=bool)
+            self._ltf_sweep_h = ((self.df['high'] > self.df['last_pivot_h'].shift(1)) & (self.df['close'] < self.df['last_pivot_h'].shift(1))).fillna(False).to_numpy(dtype=bool)
+
+            # 為了計算反向 OB 止盈 (Opposite OB TP)，將大週期 OB 邊界向前填充 (ffill)
+            self.ob_b_top_ffill = self.df['htf_ob_bullish_top'].ffill().to_numpy(dtype=float)
+            self.ob_s_bottom_ffill = self.df['htf_ob_bearish_bottom'].ffill().to_numpy(dtype=float)
+        else:
+            self.ob_b_top_ffill = np.array([], dtype=float)
+            self.ob_s_bottom_ffill = np.array([], dtype=float)
 
     def calculate_costs(self, entry_price, exit_price, lots):
         total_fee = self.fee_per_side * 2 * lots
@@ -228,159 +265,300 @@ class SMCBacktestSimulator:
         tax_exit = round(exit_price * self.point_value * self.tax_rate * lots)
         return total_fee + tax_entry + tax_exit
 
-    def run_strategy(self, strategy_name, rr_ratio=2.0, min_sl=20.0, session_filter='both', tp_mode='rr'):
-        capital = self.start_capital
-        equity_curve = [{'time': str(self.df.loc[0, 'datetime']), 'equity': capital}]
+    @staticmethod
+    def _summarize_trades_subset(subset):
+        total = len(subset)
+        if total == 0:
+            return {'trades': 0, 'wins': 0, 'win_rate': 0.0, 'net_pnl': 0.0, 'profit_factor': 0.0}
+        wins = [t for t in subset if t['net_pnl'] > 0]
+        losses = [t for t in subset if t['net_pnl'] <= 0]
+        total_win = sum(t['net_pnl'] for t in wins)
+        total_loss = abs(sum(t['net_pnl'] for t in losses))
+        net_pnl = sum(t['net_pnl'] for t in subset)
+        pf = (total_win / total_loss) if total_loss > 0 else (round(total_win, 2) if total_win > 0 else 0.0)
+        return {
+            'trades': total,
+            'wins': len(wins),
+            'win_rate': round(len(wins) / total * 100.0, 2),
+            'net_pnl': round(net_pnl, 1),
+            'profit_factor': round(pf, 2),
+        }
+
+    def run_strategy(
+        self,
+        strategy_name,
+        rr_ratio=2.0,
+        min_sl=20.0,
+        session_filter='both',
+        tp_mode='rr',
+        entry_mode='limit_pullback',
+        limit_wait_bars=15,
+        max_lots=2,
+        force_min_lot=True,
+        slippage_ticks=0.0,
+        close_at_session_end=True,
+    ):
+        capital = float(self.start_capital)
+        peak_equity = capital
         trades = []
         self.current_entry_indicators = None
-        
+
+        order_stats = {
+            'signals_total': 0,
+            'filled': 0,
+            'expired': 0,
+            'invalidated': 0,
+            'fill_rate': 0.0,
+        }
+        empty_breakdown = {
+            'by_year': [],
+            'by_month': [],
+            'by_session': {
+                'day': self._summarize_trades_subset([]),
+                'night': self._summarize_trades_subset([]),
+            },
+            'by_direction': {
+                'Long': self._summarize_trades_subset([]),
+                'Short': self._summarize_trades_subset([]),
+            },
+            'by_exit_reason': [],
+        }
+
+        df_len = self._df_len
+        if df_len == 0:
+            return {
+                'total_trades': 0, 'win_rate': 0.0, 'profit_factor': 0.0,
+                'max_drawdown': 0.0, 'calmar_ratio': 0.0, 'total_return': 0.0,
+                'net_profit': 0.0, 'avg_win': 0.0, 'avg_loss': 0.0,
+                'expectancy': 0.0, 'max_consecutive_losses': 0,
+                'order_stats': order_stats, 'breakdown': empty_breakdown,
+            }, [], []
+
+        py_times = self._py_times
+        highs = self._highs
+        lows = self._lows
+        closes = self._closes
+        sessions = self._sessions
+
+        htf_sweep_low = self._htf_sweep_low
+        htf_sweep_high = self._htf_sweep_high
+        htf_ob_b_top = self._htf_ob_b_top
+        htf_ob_b_bottom = self._htf_ob_b_bottom
+        htf_ob_s_top = self._htf_ob_s_top
+        htf_ob_s_bottom = self._htf_ob_s_bottom
+        htf_pdh = self._htf_pdh
+        htf_pdl = self._htf_pdl
+        htf_last_piv_h = self._htf_last_piv_h
+        htf_last_piv_l = self._htf_last_piv_l
+
+        ltf_choch_b = self._ltf_choch_b
+        ltf_choch_s = self._ltf_choch_s
+        ltf_fvg_b = self._ltf_fvg_b
+        ltf_fvg_s = self._ltf_fvg_s
+        ltf_fvg_b_top = self._ltf_fvg_b_top
+        ltf_fvg_b_bottom = self._ltf_fvg_b_bottom
+        ltf_fvg_s_top = self._ltf_fvg_s_top
+        ltf_fvg_s_bottom = self._ltf_fvg_s_bottom
+        ltf_last_pivot_h = self._ltf_last_pivot_h
+        ltf_last_pivot_l = self._ltf_last_pivot_l
+        ltf_sweep_l = self._ltf_sweep_l
+        ltf_sweep_h = self._ltf_sweep_h
+
+        equity_curve = [{'time': str(py_times[0]), 'equity': round(capital, 1), 'drawdown_pct': 0.0}]
+
         position = 0
         entry_price = 0.0
         entry_time = None
         stop_loss = 0.0
         take_profit = 0.0
         lots = 0
-        
+        entry_sess_type = 'day'
+
+        pending_order = None
+
         setup_active = False
         setup_type = None
         setup_time = None
         setup_ob_top = 0.0
         setup_ob_bottom = 0.0
-        
-        df_len = len(self.df)
-        highs = self.df['high'].values
-        lows = self.df['low'].values
-        closes = self.df['close'].values
-        times = self.df['datetime'].values
-        sessions = self.df['session'].values
-        
-        htf_sweep_low = self.df['htf_sweep_low'].values
-        htf_sweep_high = self.df['htf_sweep_high'].values
-        htf_ob_b_top = self.df['htf_ob_bullish_top'].values
-        htf_ob_b_bottom = self.df['htf_ob_bullish_bottom'].values
-        htf_ob_s_top = self.df['htf_ob_bearish_top'].values
-        htf_ob_s_bottom = self.df['htf_ob_bearish_bottom'].values
-        htf_pdh = self.df['htf_pdh'].values
-        htf_pdl = self.df['htf_pdl'].values
-        htf_last_piv_h = self.df['htf_last_pivot_h'].values
-        htf_last_piv_l = self.df['htf_last_pivot_l'].values
-        
-        ltf_choch_b = self.df['ltf_choch_bullish'].values
-        ltf_choch_s = self.df['ltf_choch_bearish'].values
-        ltf_fvg_b = self.df['ltf_fvg_bullish'].values
-        ltf_fvg_s = self.df['ltf_fvg_bearish'].values
-        ltf_fvg_b_top = self.df['ltf_fvg_bull_top'].values
-        ltf_fvg_b_bottom = self.df['ltf_fvg_bull_bottom'].values
-        ltf_fvg_s_top = self.df['ltf_fvg_bear_top'].values
-        ltf_fvg_s_bottom = self.df['ltf_fvg_bear_bottom'].values
-        ltf_last_pivot_h = self.df['last_pivot_h'].values
-        ltf_last_pivot_l = self.df['last_pivot_l'].values
-        
-        # 放寬銀色子彈：將 sweep 轉為 numpy 布林陣列以便最近 5 根 K棒搜尋
-        ltf_sweep_l = ((self.df['low'] < self.df['last_pivot_l'].shift(1)) & (self.df['close'] > self.df['last_pivot_l'].shift(1))).values
-        ltf_sweep_h = ((self.df['high'] > self.df['last_pivot_h'].shift(1)) & (self.df['close'] < self.df['last_pivot_h'].shift(1))).values
-        
+
+        slip = float(slippage_ticks or 0.0)
+        max_lots_cap = int(max_lots or 0)
+        wait_bars = max(1, int(limit_wait_bars or 15))
+        min_margin = 50000.0 if self.contract_type == 'MTX' else 200000.0
+
+        def _calc_lots(risk_pts):
+            l_cnt = int((capital * self.risk_pct) / (risk_pts * self.point_value)) if risk_pts > 0 else 0
+            if l_cnt < 1 and force_min_lot and capital >= min_margin:
+                l_cnt = 1
+            if max_lots_cap > 0 and l_cnt > max_lots_cap:
+                l_cnt = max_lots_cap
+            return l_cnt
+
+        def _record_closed_trade(exit_t, raw_exit_price, reason_str):
+            nonlocal capital, peak_equity, position
+            actual_exit = float(raw_exit_price) - slip if position == 1 else float(raw_exit_price) + slip
+            gross_pnl = (actual_exit - entry_price) * self.point_value * lots * position
+            costs = self.calculate_costs(entry_price, actual_exit, lots)
+            net_pnl = gross_pnl - costs
+            capital += net_pnl
+            if capital > peak_equity:
+                peak_equity = capital
+            dd_pct = -((peak_equity - capital) / peak_equity * 100.0) if peak_equity > 0 else 0.0
+
+            trades.append({
+                'strategy': strategy_name,
+                'contract_type': self.contract_type,
+                'session_type': entry_sess_type,
+                'entry_mode': entry_mode,
+                'direction': 'Long' if position == 1 else 'Short',
+                'entry_time': str(entry_time),
+                'exit_time': str(exit_t),
+                'entry_price': round(entry_price, 1),
+                'exit_price': round(actual_exit, 1),
+                'stop_loss': round(stop_loss, 1),
+                'take_profit': round(take_profit, 1),
+                'lots': lots,
+                'net_pnl': round(net_pnl, 1),
+                'capital_after': round(capital, 1),
+                'reason': reason_str,
+                'entry_indicators': self.current_entry_indicators or {
+                    'htf_sweep': '無資料', 'ob_zone': '無資料', 'ob_top': None, 'ob_bottom': None,
+                    'ltf_choch': '無資料', 'choch_price': None, 'killzone': '無資料',
+                    'fvg_zone': '無資料', 'fvg_top': None, 'fvg_bottom': None,
+                },
+                'exit_indicators': {
+                    'reason': reason_str,
+                    'pnl_points': round((actual_exit - entry_price) * position, 1),
+                },
+            })
+            position = 0
+            self.current_entry_indicators = None
+            equity_curve.append({'time': str(exit_t), 'equity': round(capital, 1), 'drawdown_pct': round(dd_pct, 2)})
+
+        def _resolve_tp(direction, ref_price, risk_pts, idx):
+            if direction == 1:
+                if tp_mode == 'opposite_swing' and not np.isnan(htf_last_piv_h[idx]) and htf_last_piv_h[idx] > ref_price:
+                    return float(htf_last_piv_h[idx])
+                if tp_mode == 'opposite_ob' and not np.isnan(self.ob_s_bottom_ffill[idx]) and self.ob_s_bottom_ffill[idx] > ref_price:
+                    return float(self.ob_s_bottom_ffill[idx])
+                return float(ref_price + risk_pts * rr_ratio)
+            else:
+                if tp_mode == 'opposite_swing' and not np.isnan(htf_last_piv_l[idx]) and htf_last_piv_l[idx] < ref_price:
+                    return float(htf_last_piv_l[idx])
+                if tp_mode == 'opposite_ob' and not np.isnan(self.ob_b_top_ffill[idx]) and self.ob_b_top_ffill[idx] < ref_price:
+                    return float(self.ob_b_top_ffill[idx])
+                return float(ref_price - risk_pts * rr_ratio)
+
         for i in range(1, df_len):
-            t_cur = pd.Timestamp(times[i])
+            t_cur = py_times[i]
             c_cur = closes[i]
             h_cur = highs[i]
             l_cur = lows[i]
-            
             curr_sess = sessions[i]
-            prev_sess = sessions[i - 1] if i > 0 else curr_sess
-            
+            prev_sess = sessions[i - 1]
+
+            # A. 換盤強制平倉檢查（先於當根 K 棒處理，且時間戳精確標記於上一盤最後一根 K 棒）
+            if position != 0 and curr_sess != prev_sess:
+                should_close = (
+                    close_at_session_end
+                    or (session_filter == 'day' and prev_sess == 'day')
+                    or (session_filter == 'night' and prev_sess == 'night')
+                )
+                if should_close:
+                    reason_str = "日盤結束強制平倉" if prev_sess == 'day' else "夜盤結束強制平倉"
+                    _record_closed_trade(py_times[i - 1], closes[i - 1], reason_str)
+                    # 不 continue，讓新盤第一根 K 棒在允許時段內正常評估
+
+            # B. 持倉部位管理 (SL / TP / 回測終點)
             if position != 0:
                 triggered = False
                 exit_reason = ""
-                exit_price_actual = 0.0
-                
+                exit_price_raw = 0.0
+
                 if position == 1:
                     if l_cur <= stop_loss:
                         triggered = True
-                        exit_price_actual = stop_loss
+                        exit_price_raw = stop_loss
                         exit_reason = "SL (止損)"
                     elif h_cur >= take_profit:
                         triggered = True
-                        exit_price_actual = take_profit
+                        exit_price_raw = take_profit
                         exit_reason = "TP (止盈)"
                 elif position == -1:
                     if h_cur >= stop_loss:
                         triggered = True
-                        exit_price_actual = stop_loss
+                        exit_price_raw = stop_loss
                         exit_reason = "SL (止損)"
                     elif l_cur <= take_profit:
                         triggered = True
-                        exit_price_actual = take_profit
+                        exit_price_raw = take_profit
                         exit_reason = "TP (止盈)"
-                        
-                # 當盤結束強制平倉 (方案 B)
-                if not triggered:
-                    if session_filter == 'day' and prev_sess == 'day' and curr_sess == 'night':
-                        triggered = True
-                        exit_price_actual = closes[i - 1]
-                        exit_reason = "日盤結束強制平倉"
-                    elif session_filter == 'night' and prev_sess == 'night' and curr_sess == 'day':
-                        triggered = True
-                        exit_price_actual = closes[i - 1]
-                        exit_reason = "夜盤結束強制平倉"
-                        
+
                 if not triggered and i == df_len - 1:
                     triggered = True
-                    exit_price_actual = c_cur
+                    exit_price_raw = c_cur
                     exit_reason = "強制收盤平倉"
-                    
-                if triggered:
-                    gross_pnl = (exit_price_actual - entry_price) * self.point_value * lots * position
-                    costs = self.calculate_costs(entry_price, exit_price_actual, lots)
-                    net_pnl = gross_pnl - costs
-                    capital += net_pnl
-                    
-                    trades.append({
-                        'strategy': strategy_name,
-                        'direction': 'Long' if position == 1 else 'Short',
-                        'entry_time': str(entry_time),
-                        'exit_time': str(t_cur),
-                        'entry_price': round(entry_price, 1),
-                        'exit_price': round(exit_price_actual, 1),
-                        'stop_loss': round(stop_loss, 1),
-                        'take_profit': round(take_profit, 1),
-                        'lots': lots,
-                        'net_pnl': round(net_pnl, 1),
-                        'capital_after': round(capital, 1),
-                        'reason': exit_reason,
-                        'entry_indicators': self.current_entry_indicators or {
-                            'htf_sweep': '無資料',
-                            'ob_zone': '無資料',
-                            'ob_top': None,
-                            'ob_bottom': None,
-                            'ltf_choch': '無資料',
-                            'choch_price': None,
-                            'killzone': '無資料',
-                            'fvg_zone': '無資料',
-                            'fvg_top': None,
-                            'fvg_bottom': None
-                        },
-                        'exit_indicators': {
-                            'reason': exit_reason,
-                            'pnl_points': round((exit_price_actual - entry_price) * position, 1)
-                        }
-                    })
-                    
-                    position = 0
-                    self.current_entry_indicators = None
-                    equity_curve.append({'time': str(t_cur), 'equity': round(capital, 1)})
-                continue
-                
 
-            # 時段進場過濾 (僅限進場限制，計算保持連續)
-            if position == 0:
-                if session_filter == 'day' and curr_sess != 'day':
-                    setup_active = False
-                    continue
-                elif session_filter == 'night' and curr_sess != 'night':
-                    setup_active = False
-                    continue
-                
+                if triggered:
+                    _record_closed_trade(t_cur, exit_price_raw, exit_reason)
+                continue
+
+            # C. 限價回踩掛單狀態機 (position == 0)
+            if pending_order is not None:
+                if curr_sess != prev_sess and (close_at_session_end or session_filter != 'both'):
+                    order_stats['expired'] += 1
+                    pending_order = None
+                elif i > pending_order['expire_idx']:
+                    order_stats['expired'] += 1
+                    pending_order = None
+                else:
+                    p_dir = pending_order['direction']
+                    if p_dir == 1:
+                        if l_cur <= pending_order['stop_loss']:
+                            order_stats['invalidated'] += 1
+                            pending_order = None
+                        elif l_cur <= pending_order['limit_price']:
+                            position = 1
+                            entry_price = pending_order['limit_price'] + slip
+                            entry_time = t_cur
+                            stop_loss = pending_order['stop_loss']
+                            take_profit = pending_order['take_profit']
+                            lots = pending_order['lots']
+                            entry_sess_type = curr_sess
+                            self.current_entry_indicators = pending_order['entry_indicators']
+                            order_stats['filled'] += 1
+                            pending_order = None
+                            continue
+                    else:
+                        if h_cur >= pending_order['stop_loss']:
+                            order_stats['invalidated'] += 1
+                            pending_order = None
+                        elif h_cur >= pending_order['limit_price']:
+                            position = -1
+                            entry_price = pending_order['limit_price'] - slip
+                            entry_time = t_cur
+                            stop_loss = pending_order['stop_loss']
+                            take_profit = pending_order['take_profit']
+                            lots = pending_order['lots']
+                            entry_sess_type = curr_sess
+                            self.current_entry_indicators = pending_order['entry_indicators']
+                            order_stats['filled'] += 1
+                            pending_order = None
+                            continue
+
+            # 若仍有掛單等待中，不再覆蓋產生新訊號
+            if pending_order is not None:
+                continue
+
+            # D. 時段進場過濾
+            if session_filter == 'day' and curr_sess != 'day':
+                setup_active = False
+                continue
+            elif session_filter == 'night' and curr_sess != 'night':
+                setup_active = False
+                continue
+
             # --- 策略 1: 台指獨角獸 ---
             if strategy_name == 'unicorn_model':
                 if htf_sweep_low[i]:
@@ -395,140 +573,138 @@ class SMCBacktestSimulator:
                     setup_time = t_cur
                     setup_ob_top = htf_ob_s_top[i] if not np.isnan(htf_ob_s_top[i]) else h_cur
                     setup_ob_bottom = htf_ob_s_bottom[i] if not np.isnan(htf_ob_s_bottom[i]) else c_cur
-                    
-                if setup_active and (t_cur - setup_time).seconds / 60 > 30:
+
+                if setup_active and (t_cur - setup_time).total_seconds() / 60.0 > 30.0:
                     setup_active = False
-                    
+
                 if setup_active:
                     is_opening_session = (t_cur.hour == 8 and t_cur.minute < 9)
                     if not is_opening_session:
                         if setup_type == 'buy' and ltf_choch_b[i]:
-                            entry_zone_top = setup_ob_top
-                            entry_zone_bottom = setup_ob_bottom
-                            
-                            risk_points = max(min_sl, entry_zone_top - entry_zone_bottom + 5)
-                            risk_cash = capital * self.risk_pct
-                            lots_to_trade = int(risk_cash / (risk_points * self.point_value))
-                            
+                            entry_zone_top = float(setup_ob_top)
+                            entry_zone_bottom = float(setup_ob_bottom)
+                            ref_p = (c_cur + slip) if entry_mode == 'market' else entry_zone_top
+                            risk_points = max(min_sl, ref_p - entry_zone_bottom + 5.0)
+                            lots_to_trade = _calc_lots(risk_points)
+
                             if lots_to_trade >= 1:
-                                position = 1
-                                entry_price = entry_zone_top
-                                entry_time = t_cur
-                                stop_loss = entry_price - risk_points
-                                if tp_mode == 'opposite_swing' and not np.isnan(htf_last_piv_h[i]) and htf_last_piv_h[i] > entry_price:
-                                    take_profit = htf_last_piv_h[i]
-                                elif tp_mode == 'opposite_ob' and not np.isnan(self.ob_s_bottom_ffill[i]) and self.ob_s_bottom_ffill[i] > entry_price:
-                                    take_profit = self.ob_s_bottom_ffill[i]
-                                else:
-                                    take_profit = entry_price + risk_points * rr_ratio
-                                lots = lots_to_trade
+                                sl_p = ref_p - risk_points
+                                tp_p = _resolve_tp(1, ref_p, risk_points, i)
                                 setup_active = False
-                                
-                                # 1K FVG 共振計算
+                                order_stats['signals_total'] += 1
+
                                 fvg_top_val = float(ltf_fvg_b_top[i]) if not np.isnan(ltf_fvg_b_top[i]) else None
                                 fvg_bot_val = float(ltf_fvg_b_bottom[i]) if not np.isnan(ltf_fvg_b_bottom[i]) else None
-                                
-                                self.current_entry_indicators = {
+                                ind_dict = {
                                     'htf_sweep': '多頭流動性獵取 (Sweep Low)',
                                     'ob_zone': f'{round(entry_zone_bottom, 1)} - {round(entry_zone_top, 1)} (5K OB 區間)',
-                                    'ob_top': float(entry_zone_top),
-                                    'ob_bottom': float(entry_zone_bottom),
+                                    'ob_top': entry_zone_top,
+                                    'ob_bottom': entry_zone_bottom,
                                     'ltf_choch': '已觸發 1K 多頭結構轉變 (Bullish CHoCH)',
                                     'choch_price': float(ltf_last_pivot_h[i-1]) if not np.isnan(ltf_last_pivot_h[i-1]) else float(h_cur),
                                     'killzone': '是 (日盤)' if (t_cur.hour == 9) else ('是 (夜盤)' if (t_cur.hour == 21 or t_cur.hour == 22) else '否'),
                                     'fvg_zone': f'{round(fvg_bot_val, 1)} - {round(fvg_top_val, 1)} (1K FVG 共振區)' if fvg_top_val is not None else '無 1K FVG 共振',
                                     'fvg_top': fvg_top_val,
-                                    'fvg_bottom': fvg_bot_val
+                                    'fvg_bottom': fvg_bot_val,
+                                    'entry_mode': entry_mode,
                                 }
-                                
-                        elif setup_type == 'sell' and ltf_choch_s[i]:
-                            entry_zone_top = setup_ob_top
-                            entry_zone_bottom = setup_ob_bottom
-                            
-                            risk_points = max(min_sl, entry_zone_top - entry_zone_bottom + 5)
-                            risk_cash = capital * self.risk_pct
-                            lots_to_trade = int(risk_cash / (risk_points * self.point_value))
-                            
-                            if lots_to_trade >= 1:
-                                position = -1
-                                entry_price = entry_zone_bottom
-                                entry_time = t_cur
-                                stop_loss = entry_price + risk_points
-                                if tp_mode == 'opposite_swing' and not np.isnan(htf_last_piv_l[i]) and htf_last_piv_l[i] < entry_price:
-                                    take_profit = htf_last_piv_l[i]
-                                elif tp_mode == 'opposite_ob' and not np.isnan(self.ob_b_top_ffill[i]) and self.ob_b_top_ffill[i] < entry_price:
-                                    take_profit = self.ob_b_top_ffill[i]
+                                if entry_mode == 'market':
+                                    position = 1
+                                    entry_price = ref_p
+                                    entry_time = t_cur
+                                    stop_loss = sl_p
+                                    take_profit = tp_p
+                                    lots = lots_to_trade
+                                    entry_sess_type = curr_sess
+                                    self.current_entry_indicators = ind_dict
+                                    order_stats['filled'] += 1
                                 else:
-                                    take_profit = entry_price - risk_points * rr_ratio
-                                lots = lots_to_trade
+                                    pending_order = {
+                                        'direction': 1,
+                                        'limit_price': entry_zone_top,
+                                        'stop_loss': sl_p,
+                                        'take_profit': tp_p,
+                                        'lots': lots_to_trade,
+                                        'expire_idx': i + wait_bars,
+                                        'entry_indicators': ind_dict,
+                                    }
+
+                        elif setup_type == 'sell' and ltf_choch_s[i]:
+                            entry_zone_top = float(setup_ob_top)
+                            entry_zone_bottom = float(setup_ob_bottom)
+                            ref_p = (c_cur - slip) if entry_mode == 'market' else entry_zone_bottom
+                            risk_points = max(min_sl, entry_zone_top - ref_p + 5.0)
+                            lots_to_trade = _calc_lots(risk_points)
+
+                            if lots_to_trade >= 1:
+                                sl_p = ref_p + risk_points
+                                tp_p = _resolve_tp(-1, ref_p, risk_points, i)
                                 setup_active = False
-                                
-                                # 1K FVG 共振計算
+                                order_stats['signals_total'] += 1
+
                                 fvg_top_val = float(ltf_fvg_s_top[i]) if not np.isnan(ltf_fvg_s_top[i]) else None
                                 fvg_bot_val = float(ltf_fvg_s_bottom[i]) if not np.isnan(ltf_fvg_s_bottom[i]) else None
-                                
-                                self.current_entry_indicators = {
+                                ind_dict = {
                                     'htf_sweep': '空頭流動性獵取 (Sweep High)',
                                     'ob_zone': f'{round(entry_zone_bottom, 1)} - {round(entry_zone_top, 1)} (5K OB 區間)',
-                                    'ob_top': float(entry_zone_top),
-                                    'ob_bottom': float(entry_zone_bottom),
+                                    'ob_top': entry_zone_top,
+                                    'ob_bottom': entry_zone_bottom,
                                     'ltf_choch': '已觸發 1K 空頭結構轉變 (Bearish CHoCH)',
                                     'choch_price': float(ltf_last_pivot_l[i-1]) if not np.isnan(ltf_last_pivot_l[i-1]) else float(l_cur),
                                     'killzone': '是 (日盤)' if (t_cur.hour == 9) else ('是 (夜盤)' if (t_cur.hour == 21 or t_cur.hour == 22) else '否'),
                                     'fvg_zone': f'{round(fvg_bot_val, 1)} - {round(fvg_top_val, 1)} (1K FVG 共振區)' if fvg_top_val is not None else '無 1K FVG 共振',
                                     'fvg_top': fvg_top_val,
-                                    'fvg_bottom': fvg_bot_val
+                                    'fvg_bottom': fvg_bot_val,
+                                    'entry_mode': entry_mode,
                                 }
-                                
+                                if entry_mode == 'market':
+                                    position = -1
+                                    entry_price = ref_p
+                                    entry_time = t_cur
+                                    stop_loss = sl_p
+                                    take_profit = tp_p
+                                    lots = lots_to_trade
+                                    entry_sess_type = curr_sess
+                                    self.current_entry_indicators = ind_dict
+                                    order_stats['filled'] += 1
+                                else:
+                                    pending_order = {
+                                        'direction': -1,
+                                        'limit_price': entry_zone_bottom,
+                                        'stop_loss': sl_p,
+                                        'take_profit': tp_p,
+                                        'lots': lots_to_trade,
+                                        'expire_idx': i + wait_bars,
+                                        'entry_indicators': ind_dict,
+                                    }
+
             # --- 策略 2: 台指銀色子彈 (結合大週期 HTF 趨勢共振過濾) ---
             elif strategy_name == 'silver_bullet':
                 in_killzone = (t_cur.hour == 9) or (t_cur.hour == 21 and t_cur.minute >= 30) or (t_cur.hour == 22 and t_cur.minute <= 30)
-                
-                if in_killzone:
-                    # 1. 5K HTF 趨勢與支撐阻力共振判斷 (方案 B)
-                    htf_bullish_align = (not np.isnan(htf_ob_b_bottom[i]) and c_cur >= htf_ob_b_bottom[i]) or any(htf_sweep_low[max(0, i-30):i+1])
-                    htf_bearish_align = (not np.isnan(htf_ob_s_top[i]) and c_cur <= htf_ob_s_top[i]) or any(htf_sweep_high[max(0, i-30):i+1])
 
-                    # 2. 1K LTF 小週期 Sweep 判斷
-                    sweep_l_recent = any(ltf_sweep_l[max(0, i-4):i+1])
-                    sweep_h_recent = any(ltf_sweep_h[max(0, i-4):i+1])
-                    
+                if in_killzone:
+                    htf_bullish_align = (not np.isnan(htf_ob_b_bottom[i]) and c_cur >= htf_ob_b_bottom[i]) or bool(np.any(htf_sweep_low[max(0, i-30):i+1]))
+                    htf_bearish_align = (not np.isnan(htf_ob_s_top[i]) and c_cur <= htf_ob_s_top[i]) or bool(np.any(htf_sweep_high[max(0, i-30):i+1]))
+
+                    sweep_l_recent = bool(np.any(ltf_sweep_l[max(0, i-4):i+1]))
+                    sweep_h_recent = bool(np.any(ltf_sweep_h[max(0, i-4):i+1]))
+
                     if htf_bullish_align and sweep_l_recent and ltf_fvg_b[i]:
-                        fvg_top = ltf_fvg_b_top[i]
-                        fvg_bot = ltf_fvg_b_bottom[i]
-                        entry_pr = (fvg_top + fvg_bot) / 2
-                        
-                        risk_points = max(15.0, entry_pr - l_cur + 3)
-                        
-                        # 根據 tp_mode 計算止盈目標價位
-                        if tp_mode == 'opposite_swing':
-                            tp_price = htf_last_piv_h[i]
-                            if np.isnan(tp_price) or tp_price <= entry_pr:
-                                tp_price = entry_pr + risk_points * rr_ratio
-                        elif tp_mode == 'opposite_ob':
-                            tp_price = self.ob_s_bottom_ffill[i]
-                            if np.isnan(tp_price) or tp_price <= entry_pr:
-                                tp_price = entry_pr + risk_points * rr_ratio
-                        else:
-                            tp_price = entry_pr + risk_points * rr_ratio
-                            
-                        # R-R 期望值過濾 (防守)
-                        rr = (tp_price - entry_pr) / risk_points
+                        fvg_top = float(ltf_fvg_b_top[i])
+                        fvg_bot = float(ltf_fvg_b_bottom[i])
+                        fvg_mid = (fvg_top + fvg_bot) / 2.0
+                        ref_p = (c_cur + slip) if entry_mode == 'market' else fvg_mid
+                        risk_points = max(min_sl, ref_p - l_cur + 3.0)
+                        tp_price = _resolve_tp(1, ref_p, risk_points, i)
+                        rr = (tp_price - ref_p) / risk_points if risk_points > 0 else 0.0
+
                         if rr >= 1.0:
-                            risk_cash = capital * self.risk_pct
-                            lots_to_trade = int(risk_cash / (risk_points * self.point_value))
-                            
+                            lots_to_trade = _calc_lots(risk_points)
                             if lots_to_trade >= 1:
-                                position = 1
-                                entry_price = entry_pr
-                                entry_time = t_cur
-                                stop_loss = entry_price - risk_points
-                                take_profit = tp_price
-                                lots = lots_to_trade
-                                
-                                # 判斷是 Sweep 還是 OB 驅動
-                                htf_drive_label = '5K Sweep Low 驅動' if any(htf_sweep_low[max(0, i-30):i+1]) else '5K OB 支撐對齊'
-                                self.current_entry_indicators = {
+                                sl_p = ref_p - risk_points
+                                order_stats['signals_total'] += 1
+                                htf_drive_label = '5K Sweep Low 驅動' if bool(np.any(htf_sweep_low[max(0, i-30):i+1])) else '5K OB 支撐對齊'
+                                ind_dict = {
                                     'htf_sweep': f'HTF 大週期共振: {htf_drive_label}',
                                     'ob_zone': f'{round(htf_ob_b_bottom[i], 1)} - {round(htf_ob_b_top[i], 1)} (5K OB)' if not np.isnan(htf_ob_b_bottom[i]) else '無 5K OB (Sweep 驅動)',
                                     'ob_top': float(htf_ob_b_top[i]) if not np.isnan(htf_ob_b_top[i]) else None,
@@ -537,45 +713,47 @@ class SMCBacktestSimulator:
                                     'choch_price': None,
                                     'killzone': f'是 ({"日盤" if t_cur.hour == 9 else "夜盤"} Silver Bullet 時段)',
                                     'fvg_zone': f'{round(fvg_bot, 1)} - {round(fvg_top, 1)} (1K FVG 共振區間) | 預估 R-R: {round(rr, 2)}',
-                                    'fvg_top': float(fvg_top),
-                                    'fvg_bottom': float(fvg_bot)
+                                    'fvg_top': fvg_top,
+                                    'fvg_bottom': fvg_bot,
+                                    'entry_mode': entry_mode,
                                 }
-                            
+                                if entry_mode == 'market':
+                                    position = 1
+                                    entry_price = ref_p
+                                    entry_time = t_cur
+                                    stop_loss = sl_p
+                                    take_profit = tp_price
+                                    lots = lots_to_trade
+                                    entry_sess_type = curr_sess
+                                    self.current_entry_indicators = ind_dict
+                                    order_stats['filled'] += 1
+                                else:
+                                    pending_order = {
+                                        'direction': 1,
+                                        'limit_price': fvg_mid,
+                                        'stop_loss': sl_p,
+                                        'take_profit': tp_price,
+                                        'lots': lots_to_trade,
+                                        'expire_idx': i + wait_bars,
+                                        'entry_indicators': ind_dict,
+                                    }
+
                     elif htf_bearish_align and sweep_h_recent and ltf_fvg_s[i]:
-                        fvg_top = ltf_fvg_s_top[i]
-                        fvg_bot = ltf_fvg_s_bottom[i]
-                        entry_pr = (fvg_top + fvg_bot) / 2
-                        
-                        risk_points = max(15.0, h_cur - entry_pr + 3)
-                        
-                        # 根據 tp_mode 計算止盈目標價位
-                        if tp_mode == 'opposite_swing':
-                            tp_price = htf_last_piv_l[i]
-                            if np.isnan(tp_price) or tp_price >= entry_pr:
-                                tp_price = entry_pr - risk_points * rr_ratio
-                        elif tp_mode == 'opposite_ob':
-                            tp_price = self.ob_b_top_ffill[i]
-                            if np.isnan(tp_price) or tp_price >= entry_pr:
-                                tp_price = entry_pr - risk_points * rr_ratio
-                        else:
-                            tp_price = entry_pr - risk_points * rr_ratio
-                            
-                        # R-R 期望值過濾 (防守)
-                        rr = (entry_pr - tp_price) / risk_points
+                        fvg_top = float(ltf_fvg_s_top[i])
+                        fvg_bot = float(ltf_fvg_s_bottom[i])
+                        fvg_mid = (fvg_top + fvg_bot) / 2.0
+                        ref_p = (c_cur - slip) if entry_mode == 'market' else fvg_mid
+                        risk_points = max(min_sl, h_cur - ref_p + 3.0)
+                        tp_price = _resolve_tp(-1, ref_p, risk_points, i)
+                        rr = (ref_p - tp_price) / risk_points if risk_points > 0 else 0.0
+
                         if rr >= 1.0:
-                            risk_cash = capital * self.risk_pct
-                            lots_to_trade = int(risk_cash / (risk_points * self.point_value))
-                            
+                            lots_to_trade = _calc_lots(risk_points)
                             if lots_to_trade >= 1:
-                                position = -1
-                                entry_price = entry_pr
-                                entry_time = t_cur
-                                stop_loss = entry_price + risk_points
-                                take_profit = tp_price
-                                lots = lots_to_trade
-                                
-                                htf_drive_label = '5K Sweep High 驅動' if any(htf_sweep_high[max(0, i-30):i+1]) else '5K OB 阻力對齊'
-                                self.current_entry_indicators = {
+                                sl_p = ref_p + risk_points
+                                order_stats['signals_total'] += 1
+                                htf_drive_label = '5K Sweep High 驅動' if bool(np.any(htf_sweep_high[max(0, i-30):i+1])) else '5K OB 阻力對齊'
+                                ind_dict = {
                                     'htf_sweep': f'HTF 大週期共振: {htf_drive_label}',
                                     'ob_zone': f'{round(htf_ob_s_bottom[i], 1)} - {round(htf_ob_s_top[i], 1)} (5K OB)' if not np.isnan(htf_ob_s_bottom[i]) else '無 5K OB (Sweep 驅動)',
                                     'ob_top': float(htf_ob_s_top[i]) if not np.isnan(htf_ob_s_top[i]) else None,
@@ -584,139 +762,254 @@ class SMCBacktestSimulator:
                                     'choch_price': None,
                                     'killzone': f'是 ({"日盤" if t_cur.hour == 9 else "夜盤"} Silver Bullet 時段)',
                                     'fvg_zone': f'{round(fvg_bot, 1)} - {round(fvg_top, 1)} (1K FVG 共振區間) | 預估 R-R: {round(rr, 2)}',
-                                    'fvg_top': float(fvg_top),
-                                    'fvg_bottom': float(fvg_bot)
+                                    'fvg_top': fvg_top,
+                                    'fvg_bottom': fvg_bot,
+                                    'entry_mode': entry_mode,
                                 }
- 
+                                if entry_mode == 'market':
+                                    position = -1
+                                    entry_price = ref_p
+                                    entry_time = t_cur
+                                    stop_loss = sl_p
+                                    take_profit = tp_price
+                                    lots = lots_to_trade
+                                    entry_sess_type = curr_sess
+                                    self.current_entry_indicators = ind_dict
+                                    order_stats['filled'] += 1
+                                else:
+                                    pending_order = {
+                                        'direction': -1,
+                                        'limit_price': fvg_mid,
+                                        'stop_loss': sl_p,
+                                        'take_profit': tp_price,
+                                        'lots': lots_to_trade,
+                                        'expire_idx': i + wait_bars,
+                                        'entry_indicators': ind_dict,
+                                    }
+
             # --- 策略 3: 台指海龜湯 ---
             elif strategy_name == 'turtle_soup':
                 if not np.isnan(htf_pdl[i]) and l_cur < htf_pdl[i] and c_cur > htf_pdl[i]:
-                    risk_points = 30.0
-                    risk_cash = capital * self.risk_pct
-                    lots_to_trade = int(risk_cash / (risk_points * self.point_value))
-                    
+                    risk_points = max(min_sl, 30.0)
+                    lots_to_trade = _calc_lots(risk_points)
                     if lots_to_trade >= 1:
                         position = 1
-                        entry_price = c_cur
+                        entry_price = c_cur + slip
                         entry_time = t_cur
                         stop_loss = entry_price - risk_points
-                        if tp_mode == 'opposite_swing' and not np.isnan(htf_last_piv_h[i]) and htf_last_piv_h[i] > entry_price:
-                            take_profit = htf_last_piv_h[i]
-                        elif tp_mode == 'opposite_ob' and not np.isnan(self.ob_s_bottom_ffill[i]) and self.ob_s_bottom_ffill[i] > entry_price:
-                            take_profit = self.ob_s_bottom_ffill[i]
-                        else:
-                            take_profit = entry_price + risk_points * rr_ratio
+                        take_profit = _resolve_tp(1, entry_price, risk_points, i)
                         lots = lots_to_trade
-                        
+                        entry_sess_type = curr_sess
+                        order_stats['signals_total'] += 1
+                        order_stats['filled'] += 1
                 elif not np.isnan(htf_pdh[i]) and h_cur > htf_pdh[i] and c_cur < htf_pdh[i]:
-                    risk_points = 30.0
-                    risk_cash = capital * self.risk_pct
-                    lots_to_trade = int(risk_cash / (risk_points * self.point_value))
-                    
+                    risk_points = max(min_sl, 30.0)
+                    lots_to_trade = _calc_lots(risk_points)
                     if lots_to_trade >= 1:
                         position = -1
-                        entry_price = c_cur
+                        entry_price = c_cur - slip
                         entry_time = t_cur
                         stop_loss = entry_price + risk_points
-                        if tp_mode == 'opposite_swing' and not np.isnan(htf_last_piv_l[i]) and htf_last_piv_l[i] < entry_price:
-                            take_profit = htf_last_piv_l[i]
-                        elif tp_mode == 'opposite_ob' and not np.isnan(self.ob_b_top_ffill[i]) and self.ob_b_top_ffill[i] < entry_price:
-                            take_profit = self.ob_b_top_ffill[i]
-                        else:
-                            take_profit = entry_price - risk_points * rr_ratio
+                        take_profit = _resolve_tp(-1, entry_price, risk_points, i)
                         lots = lots_to_trade
- 
+                        entry_sess_type = curr_sess
+                        order_stats['signals_total'] += 1
+                        order_stats['filled'] += 1
+
             # --- 策略 4: 台指 ROTE ---
             elif strategy_name == 'rote':
                 ob_bull_valid = not np.isnan(htf_ob_b_top[i])
                 ob_bear_valid = not np.isnan(htf_ob_s_top[i])
-                
                 if ob_bull_valid and l_cur <= htf_ob_b_top[i] and l_cur >= htf_ob_b_bottom[i]:
-                    risk_points = max(25.0, htf_ob_b_top[i] - htf_ob_b_bottom[i] + 5)
-                    risk_cash = capital * self.risk_pct
-                    lots_to_trade = int(risk_cash / (risk_points * self.point_value))
-                    
+                    risk_points = max(min_sl, htf_ob_b_top[i] - htf_ob_b_bottom[i] + 5.0)
+                    lots_to_trade = _calc_lots(risk_points)
                     if lots_to_trade >= 1:
                         position = 1
-                        entry_price = htf_ob_b_top[i]
+                        entry_price = htf_ob_b_top[i] + slip
                         entry_time = t_cur
                         stop_loss = entry_price - risk_points
-                        if tp_mode == 'opposite_swing' and not np.isnan(htf_last_piv_h[i]) and htf_last_piv_h[i] > entry_price:
-                            take_profit = htf_last_piv_h[i]
-                        elif tp_mode == 'opposite_ob' and not np.isnan(self.ob_s_bottom_ffill[i]) and self.ob_s_bottom_ffill[i] > entry_price:
-                            take_profit = self.ob_s_bottom_ffill[i]
-                        else:
-                            take_profit = entry_price + risk_points * rr_ratio
+                        take_profit = _resolve_tp(1, entry_price, risk_points, i)
                         lots = lots_to_trade
-                        
+                        entry_sess_type = curr_sess
+                        order_stats['signals_total'] += 1
+                        order_stats['filled'] += 1
                 elif ob_bear_valid and h_cur >= htf_ob_s_bottom[i] and h_cur <= htf_ob_s_top[i]:
-                    risk_points = max(25.0, htf_ob_s_top[i] - htf_ob_s_bottom[i] + 5)
-                    risk_cash = capital * self.risk_pct
-                    lots_to_trade = int(risk_cash / (risk_points * self.point_value))
-                    
+                    risk_points = max(min_sl, htf_ob_s_top[i] - htf_ob_s_bottom[i] + 5.0)
+                    lots_to_trade = _calc_lots(risk_points)
                     if lots_to_trade >= 1:
                         position = -1
-                        entry_price = htf_ob_s_bottom[i]
+                        entry_price = htf_ob_s_bottom[i] - slip
                         entry_time = t_cur
                         stop_loss = entry_price + risk_points
-                        if tp_mode == 'opposite_swing' and not np.isnan(htf_last_piv_l[i]) and htf_last_piv_l[i] < entry_price:
-                            take_profit = htf_last_piv_l[i]
-                        elif tp_mode == 'opposite_ob' and not np.isnan(self.ob_b_top_ffill[i]) and self.ob_b_top_ffill[i] < entry_price:
-                            take_profit = self.ob_b_top_ffill[i]
-                        else:
-                            take_profit = entry_price - risk_points * rr_ratio
+                        take_profit = _resolve_tp(-1, entry_price, risk_points, i)
                         lots = lots_to_trade
- 
-        # --- C. 回測統計指標 ---
+                        entry_sess_type = curr_sess
+                        order_stats['signals_total'] += 1
+                        order_stats['filled'] += 1
+
+        # --- C. 回測統計指標與多維度拆解 ---
+        order_stats['fill_rate'] = round(
+            (order_stats['filled'] / order_stats['signals_total']) * 100.0, 2
+        ) if order_stats['signals_total'] > 0 else 0.0
+
         net_profit = capital - self.start_capital
         total_return = (net_profit / self.start_capital) * 100.0
-        
+
         if len(trades) > 0:
             wins = [t for t in trades if t['net_pnl'] > 0]
             losses = [t for t in trades if t['net_pnl'] <= 0]
             win_rate = (len(wins) / len(trades)) * 100.0
-            
             total_win = sum(t['net_pnl'] for t in wins)
             total_loss = abs(sum(t['net_pnl'] for t in losses))
             profit_factor = total_win / total_loss if total_loss > 0 else total_win
-            
-            # 最大回撤
-            equity_series = [t['capital_after'] for t in trades]
-            peak = self.start_capital
+            avg_win = (total_win / len(wins)) if wins else 0.0
+            avg_loss = (sum(t['net_pnl'] for t in losses) / len(losses)) if losses else 0.0
+            expectancy = sum(t['net_pnl'] for t in trades) / len(trades)
+
+            peak = float(self.start_capital)
             max_dd = 0.0
-            for eq in equity_series:
+            consec_losses = 0
+            max_consec_losses = 0
+            for t in trades:
+                eq = t['capital_after']
                 if eq > peak:
                     peak = eq
-                dd = (peak - eq) / peak * 100.0
+                dd = (peak - eq) / peak * 100.0 if peak > 0 else 0.0
                 if dd > max_dd:
                     max_dd = dd
+                if t['net_pnl'] <= 0:
+                    consec_losses += 1
+                    if consec_losses > max_consec_losses:
+                        max_consec_losses = consec_losses
+                else:
+                    consec_losses = 0
         else:
             win_rate = 0.0
             profit_factor = 0.0
             max_dd = 0.0
-            
+            avg_win = 0.0
+            avg_loss = 0.0
+            expectancy = 0.0
+            max_consec_losses = 0
+
+        calmar_ratio = (total_return / max_dd) if max_dd > 0 else (total_return if total_return > 0 else 0.0)
+
+        by_year_map = {}
+        by_month_map = {}
+        by_exit_map = {}
+        for t in trades:
+            et = str(t['entry_time'])
+            by_year_map.setdefault(et[:4], []).append(t)
+            by_month_map.setdefault(et[:7], []).append(t)
+            rsn = t.get('reason', '其他')
+            by_exit_map.setdefault(rsn, []).append(t)
+
+        breakdown = {
+            'by_year': [{'period': k, **self._summarize_trades_subset(v)} for k, v in sorted(by_year_map.items())],
+            'by_month': [{'period': k, **self._summarize_trades_subset(v)} for k, v in sorted(by_month_map.items())],
+            'by_session': {
+                'day': self._summarize_trades_subset([t for t in trades if t.get('session_type') == 'day']),
+                'night': self._summarize_trades_subset([t for t in trades if t.get('session_type') == 'night']),
+            },
+            'by_direction': {
+                'Long': self._summarize_trades_subset([t for t in trades if t.get('direction') == 'Long']),
+                'Short': self._summarize_trades_subset([t for t in trades if t.get('direction') == 'Short']),
+            },
+            'by_exit_reason': sorted(
+                [
+                    {
+                        'reason': rsn,
+                        'count': len(lst),
+                        'pct': round(len(lst) / len(trades) * 100.0, 2) if trades else 0.0,
+                        'net_pnl': round(sum(x['net_pnl'] for x in lst), 1),
+                    }
+                    for rsn, lst in by_exit_map.items()
+                ],
+                key=lambda x: (-x['count'], -x['net_pnl']),
+            ),
+        }
+
         metrics = {
             'total_trades': len(trades),
             'win_rate': round(win_rate, 2),
             'profit_factor': round(profit_factor, 2),
             'max_drawdown': round(max_dd, 2),
+            'calmar_ratio': round(calmar_ratio, 2),
             'total_return': round(total_return, 2),
-            'net_profit': round(net_profit, 2)
+            'net_profit': round(net_profit, 2),
+            'avg_win': round(avg_win, 1),
+            'avg_loss': round(avg_loss, 1),
+            'expectancy': round(expectancy, 1),
+            'max_consecutive_losses': max_consec_losses,
+            'order_stats': order_stats,
+            'breakdown': breakdown,
         }
-        
+
         return metrics, trades, equity_curve
 
 
 # ==============================================================================
 # 3. 台指期開盤區間突破回測模擬器 (TX_ORB_Backtester)
 # ==============================================================================
+_DAY_START_T = datetime.strptime("08:45", "%H:%M").time()
+_DAY_END_T = datetime.strptime("13:45", "%H:%M").time()
+_NIGHT_START_T = datetime.strptime("15:00", "%H:%M").time()
+
+
+def _calc_orb_stop_loss(
+    sl_mode,
+    direction,
+    entry_price,
+    k_high,
+    k_low,
+    orb_range,
+    atr_val,
+    min_sl_points=20.0,
+    fixed_sl_points=30.0,
+    orb_atr_multiplier=2.0,
+    orb_breakout_ticks=5.0,
+):
+    """計算 ORB 策略停損價位與實際風險點數 (供回測與即時引擎共用)。"""
+    if np.isnan(atr_val) or atr_val <= 0.0:
+        atr_val = min_sl_points
+
+    risk_points = 20.0
+    if sl_mode == 'bar_extreme':
+        if direction == 1:
+            risk_points = max(min_sl_points, entry_price - k_low)
+        else:
+            risk_points = max(min_sl_points, k_high - entry_price)
+    elif sl_mode == 'range_edge':
+        high_bound = orb_range.get('high', entry_price)
+        low_bound = orb_range.get('low', entry_price)
+        if direction == 1:
+            target_sl = high_bound - orb_breakout_ticks
+            risk_points = max(min_sl_points, entry_price - target_sl)
+        else:
+            target_sl = low_bound + orb_breakout_ticks
+            risk_points = max(min_sl_points, target_sl - entry_price)
+    elif sl_mode == 'atr_dynamic':
+        risk_points = max(min_sl_points, atr_val * orb_atr_multiplier)
+    elif sl_mode == 'fixed_points':
+        risk_points = fixed_sl_points
+    else:
+        if direction == 1:
+            risk_points = max(min_sl_points, entry_price - k_low)
+        else:
+            risk_points = max(min_sl_points, k_high - entry_price)
+
+    stop_loss = (entry_price - risk_points) if direction == 1 else (entry_price + risk_points)
+    return stop_loss, risk_points
+
+
 class ORBBacktestSimulator:
     """
     台指期開盤區間突破 (ORB) 策略回測核心。
     基於 1K 歷史數據。
     """
-    def __init__(self, df_1k, start_capital=1000000.0, contract_type='MTX'):
-        self.df = df_1k.copy().sort_values('datetime').reset_index(drop=True)
+    def __init__(self, df_1k, start_capital=1000000.0, contract_type='MTX', precomputed=None):
+        self.df = None if precomputed is not None else df_1k.copy().sort_values('datetime').reset_index(drop=True)
+        self._precomputed = precomputed
         self.start_capital = start_capital
         self.contract_type = contract_type
         
@@ -730,6 +1023,85 @@ class ORBBacktestSimulator:
         self.tax_rate = 0.00002
         self.risk_pct = 0.01
 
+    @staticmethod
+    def prepare_arrays(df_1k, orb_atr_period=14, vol_ma_period=20):
+        """預先排序、提取 Numpy 陣列並計算 ATR / VolMA / 分盤 VWAP / 時段起點，供單次與最佳化重複利用。"""
+        if df_1k is None or len(df_1k) == 0:
+            return {
+                'df_len': 0,
+                'orb_atr_period': int(orb_atr_period),
+                'vol_ma_period': int(vol_ma_period),
+            }
+
+        df_work = df_1k.sort_values('datetime').reset_index(drop=True)
+        df_len = len(df_work)
+        dt_series = pd.to_datetime(df_work['datetime'])
+
+        if 'session' not in df_work.columns:
+            t_vals = dt_series.dt.time
+            sessions = np.where((t_vals >= _DAY_START_T) & (t_vals <= _DAY_END_T), 'day', 'night').tolist()
+        else:
+            sessions = df_work['session'].astype(str).tolist()
+
+        datetimes = dt_series.tolist()
+        opens = df_work['open'].to_numpy(dtype=float)
+        highs = df_work['high'].to_numpy(dtype=float)
+        lows = df_work['low'].to_numpy(dtype=float)
+        closes = df_work['close'].to_numpy(dtype=float)
+        volumes = df_work['volume'].to_numpy(dtype=float)
+
+        sess_starts = []
+        vwap_keys = []
+        for dt, sess in zip(datetimes, sessions):
+            d = dt.date()
+            if sess == 'day':
+                sess_starts.append(datetime.combine(d, _DAY_START_T))
+                vwap_keys.append((d, 'day'))
+            else:
+                base_d = d - timedelta(days=1) if dt.hour < 8 else d
+                sess_starts.append(datetime.combine(base_d, _NIGHT_START_T))
+                vwap_keys.append((base_d, 'night'))
+
+        atr_p = max(1, int(orb_atr_period))
+        vol_p = max(1, int(vol_ma_period))
+        if df_len > 1:
+            prev_close_s = df_work['close'].shift(1)
+            tr1 = df_work['high'] - df_work['low']
+            tr2 = (df_work['high'] - prev_close_s).abs()
+            tr3 = (df_work['low'] - prev_close_s).abs()
+            tr_s = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
+            atrs = tr_s.rolling(window=atr_p, min_periods=1).mean().to_numpy(dtype=float)
+            vol_mas = df_work['volume'].rolling(window=vol_p, min_periods=1).mean().to_numpy(dtype=float)
+
+            tp = (df_work['high'].astype(float) + df_work['low'].astype(float) + df_work['close'].astype(float)) / 3.0
+            vol_s = df_work['volume'].astype(float)
+            tp_v_s = tp * vol_s
+            key_series = pd.Series(vwap_keys, index=df_work.index)
+            cum_tp_v = tp_v_s.groupby(key_series, sort=False).cumsum().to_numpy(dtype=float)
+            cum_v = vol_s.groupby(key_series, sort=False).cumsum().to_numpy(dtype=float)
+            vwaps = np.where(cum_v > 0.0, cum_tp_v / np.where(cum_v > 0.0, cum_v, 1.0), closes)
+        else:
+            atrs = np.zeros(df_len, dtype=float)
+            vol_mas = volumes.copy()
+            vwaps = closes.copy()
+
+        return {
+            'df_len': df_len,
+            'orb_atr_period': atr_p,
+            'vol_ma_period': vol_p,
+            'datetimes': datetimes,
+            'opens': opens,
+            'highs': highs,
+            'lows': lows,
+            'closes': closes,
+            'volumes': volumes,
+            'sessions': sessions,
+            'sess_starts': sess_starts,
+            'atrs': atrs,
+            'vol_mas': vol_mas,
+            'vwaps': vwaps,
+        }
+
     def calculate_costs(self, entry_price, exit_price, lots):
         total_fee = self.fee_per_side * 2 * lots
         tax_entry = round(entry_price * self.point_value * self.tax_rate * lots)
@@ -739,74 +1111,169 @@ class ORBBacktestSimulator:
     def calculate_orb_stop_loss(self, sl_mode, direction, entry_price, k_high, k_low, orb_range, atr_val, min_sl_points=20.0, fixed_sl_points=30.0, orb_atr_multiplier=2.0, orb_breakout_ticks=5.0):
         """
         計算 ORB 策略停損價位與實際風險點數。
-        
-        sl_mode: 'bar_extreme', 'range_edge', 'atr_dynamic', 'fixed_points'
-        direction: 1 (多單), -1 (空單)
-        entry_price: 進場價格
-        k_high: 突破 K 棒最高點
-        k_low: 突破 K 棒最低點
-        orb_range: {'high': float, 'low': float}
-        atr_val: 當前 ATR 值 (可為 float, numpy float, 或 NaN)
-        min_sl_points: 最低保護點數 (預設 20.0 點)
-        fixed_sl_points: 固定停損點數 (預設 30.0 點)
-        orb_atr_multiplier: ATR 乘數 (預設 2.0 倍)
-        orb_breakout_ticks: 突破緩衝點數 (預設 5.0 點)
-        
-        回傳: (stop_loss, risk_points)
         """
-        import numpy as np
-        
-        # 安全處理 NaN 或無效 ATR
-        if np.isnan(atr_val) or atr_val <= 0.0:
-            # 當無有效 ATR 時，使用 min_sl_points 作為 ATR 基準
-            atr_val = min_sl_points
-            
-        risk_points = 20.0
-        
-        if sl_mode == 'bar_extreme':
-            if direction == 1:
-                risk_points = max(min_sl_points, entry_price - k_low)
-            else:
-                risk_points = max(min_sl_points, k_high - entry_price)
-                
-        elif sl_mode == 'range_edge':
-            high_bound = orb_range.get('high', entry_price)
-            low_bound = orb_range.get('low', entry_price)
-            if direction == 1:
-                # 多單停損設在上軌減去緩衝點數
-                target_sl = high_bound - orb_breakout_ticks
-                risk_points = max(min_sl_points, entry_price - target_sl)
-            else:
-                # 空單停損設在下軌加上緩衝點數
-                target_sl = low_bound + orb_breakout_ticks
-                risk_points = max(min_sl_points, target_sl - entry_price)
-                
-        elif sl_mode == 'atr_dynamic':
-            risk_points = max(min_sl_points, atr_val * orb_atr_multiplier)
-            
-        elif sl_mode == 'fixed_points':
-            risk_points = fixed_sl_points
-            
-        else:
-            # 預設 fallback
-            if direction == 1:
-                risk_points = max(min_sl_points, entry_price - k_low)
-            else:
-                risk_points = max(min_sl_points, k_high - entry_price)
-                
-        if direction == 1:
-            stop_loss = entry_price - risk_points
-        else:
-            stop_loss = entry_price + risk_points
-            
-        return stop_loss, risk_points
+        return _calc_orb_stop_loss(
+            sl_mode=sl_mode,
+            direction=direction,
+            entry_price=entry_price,
+            k_high=k_high,
+            k_low=k_low,
+            orb_range=orb_range,
+            atr_val=atr_val,
+            min_sl_points=min_sl_points,
+            fixed_sl_points=fixed_sl_points,
+            orb_atr_multiplier=orb_atr_multiplier,
+            orb_breakout_ticks=orb_breakout_ticks,
+        )
 
-    def run_strategy(self, orb_probe_minutes=15, orb_breakout_ticks=5, momentum_threshold=0.0003, vol_spike_ratio=1.2, rr_ratio=2.0, session_filter='both', orb_atr_period=14, orb_atr_multiplier=0.0, force_min_lot=True, sl_mode='bar_extreme', min_sl_points=20.0, fixed_sl_points=30.0, filter_config=None):
-        capital = self.start_capital
-        equity_curve = [{'time': str(self.df.loc[0, 'datetime']) if len(self.df) > 0 else '', 'equity': capital}]
+    @staticmethod
+    def _build_filter_snapshot(pipeline_cfg, filter_res, filter_ctx):
+        details = filter_res.details or {}
+        vol_d = details.get("VolumeSpikeFilter", {})
+        mom_d = details.get("MomentumFilter", {})
+        vwap_d = details.get("VWAPFilter", {})
+        over_d = details.get("OverExtensionFilter", {})
+        pa_d = details.get("PriceActionFilter", {})
+        rng_d = details.get("OpeningRangeStructureFilter", {})
+
+        def _status(enabled, d):
+            if not enabled:
+                return "DISABLED"
+            if isinstance(d, dict) and str(d.get("status", "")).startswith("skipped"):
+                return "SKIPPED"
+            return "PASSED"
+
+        orb_range_val = max(
+            float(filter_ctx.get("orb_high", 0.0)) - float(filter_ctx.get("orb_low", 0.0)),
+            0.0,
+        )
+        atr_val = float(filter_ctx.get("atr", 0.0))
+        ratio_atr = round(orb_range_val / atr_val, 2) if atr_val > 0 else None
+
+        shadow_val = pa_d.get("upper_shadow", pa_d.get("lower_shadow"))
+
+        return {
+            "volume_spike": {
+                "enabled": bool(pipeline_cfg.enable_volume_spike),
+                "status": _status(pipeline_cfg.enable_volume_spike, vol_d),
+                "vol_ratio": round(float(vol_d["vol_ratio"]), 2) if "vol_ratio" in vol_d else None,
+                "threshold": round(float(pipeline_cfg.vol_spike_ratio), 2),
+                "current_volume": int(filter_ctx.get("current_volume", 0)),
+                "vol_ma": round(float(filter_ctx.get("vol_ma", 0.0)), 1),
+                "vol_ma_period": int(pipeline_cfg.vol_ma_period),
+            },
+            "momentum": {
+                "enabled": bool(pipeline_cfg.enable_momentum),
+                "status": _status(pipeline_cfg.enable_momentum, mom_d),
+                "mom_pct": round(float(mom_d["mom_pct"]) * 100.0, 4) if "mom_pct" in mom_d else None,
+                "threshold_pct": round(
+                    float(
+                        pipeline_cfg.mom_day_pct
+                        if filter_ctx.get("session", "day") == "day"
+                        else pipeline_cfg.mom_night_pct
+                    ) * 100.0,
+                    4,
+                ),
+                "session": str(filter_ctx.get("session", "day")),
+            },
+            "vwap": {
+                "enabled": bool(pipeline_cfg.enable_vwap),
+                "status": _status(pipeline_cfg.enable_vwap, vwap_d),
+                "price": round(float(filter_ctx.get("current_price", 0.0)), 1),
+                "vwap": round(float(filter_ctx.get("vwap", 0.0)), 1),
+                "direction": str(filter_ctx.get("direction", "LONG")),
+            },
+            "over_extension": {
+                "enabled": bool(pipeline_cfg.enable_over_extension),
+                "status": _status(pipeline_cfg.enable_over_extension, over_d),
+                "distance": round(float(over_d["distance"]), 1) if "distance" in over_d else None,
+                "limit_atr": (
+                    round(float(over_d["limit_atr"]), 1)
+                    if "limit_atr" in over_d and np.isfinite(over_d["limit_atr"])
+                    else None
+                ),
+                "limit_orb": round(float(over_d["limit_orb"]), 1) if "limit_orb" in over_d else None,
+                "atr": round(atr_val, 1),
+                "orb_range": round(orb_range_val, 1),
+            },
+            "price_action": {
+                "enabled": bool(pipeline_cfg.enable_price_action),
+                "status": _status(pipeline_cfg.enable_price_action, pa_d),
+                "body_ratio": round(float(pa_d["body_ratio"]), 2) if "body_ratio" in pa_d else None,
+                "min_body_ratio": round(float(pipeline_cfg.min_body_ratio), 2),
+                "shadow": round(float(shadow_val), 1) if shadow_val is not None else None,
+                "max_shadow_ratio": round(float(pipeline_cfg.max_shadow_ratio), 2),
+            },
+            "range_structure": {
+                "enabled": bool(pipeline_cfg.enable_range_structure),
+                "status": _status(pipeline_cfg.enable_range_structure, rng_d),
+                "orb_range": round(orb_range_val, 1),
+                "atr": round(atr_val, 1),
+                "ratio_atr": ratio_atr,
+                "min_mult": round(float(pipeline_cfg.min_range_atr_mult), 2),
+                "max_mult": round(float(pipeline_cfg.max_range_atr_mult), 2),
+            },
+        }
+
+    @staticmethod
+    def _summarize_trades_subset(subset):
+        total = len(subset)
+        if total == 0:
+            return {
+                'trades': 0,
+                'wins': 0,
+                'win_rate': 0.0,
+                'net_pnl': 0.0,
+                'profit_factor': 0.0,
+            }
+        wins = [t for t in subset if t['net_pnl'] > 0]
+        losses = [t for t in subset if t['net_pnl'] <= 0]
+        total_win = sum(t['net_pnl'] for t in wins)
+        total_loss = abs(sum(t['net_pnl'] for t in losses))
+        net_pnl = sum(t['net_pnl'] for t in subset)
+        pf = (total_win / total_loss) if total_loss > 0 else (round(total_win, 2) if total_win > 0 else 0.0)
+        return {
+            'trades': total,
+            'wins': len(wins),
+            'win_rate': round(len(wins) / total * 100.0, 2),
+            'net_pnl': round(net_pnl, 1),
+            'profit_factor': round(pf, 2),
+        }
+
+    def run_strategy(
+        self,
+        orb_probe_minutes=15,
+        orb_breakout_ticks=5,
+        momentum_threshold=0.0003,
+        vol_spike_ratio=1.2,
+        rr_ratio=2.0,
+        session_filter='both',
+        orb_atr_period=14,
+        orb_atr_multiplier=0.0,
+        force_min_lot=True,
+        sl_mode='bar_extreme',
+        min_sl_points=20.0,
+        fixed_sl_points=30.0,
+        filter_config=None,
+        max_lots=0,
+        slippage_ticks=0.0,
+        retry_after_filter_reject=True,
+        precomputed=None,
+    ):
+        capital = float(self.start_capital)
+        peak_equity = capital
         trades = []
         filtered_count = 0
-        
+        total_signals = 0
+        filter_reject_breakdown = {
+            "VolumeSpike": 0,
+            "Momentum": 0,
+            "VWAP": 0,
+            "OverExtension": 0,
+            "PriceAction": 0,
+            "RangeStructure": 0,
+        }
+
         position = 0  # 0: 無持倉, 1: 多頭, -1: 空頭
         entry_price = 0.0
         entry_time = None
@@ -814,522 +1281,815 @@ class ORBBacktestSimulator:
         take_profit = 0.0
         lots = 0
         entry_sess_start = None
-        
+        entry_sess_type = 'day'
+        entry_filter_snapshot = {}
+        entry_vol_ratio_str = 'N/A'
+        entry_mom_str = 'N/A'
+        entry_vwap_val = 0.0
+        entry_atr_val = 0.0
+
         # 儲存已交易時段，防止重複進場
         session_traded = set()
-        
+
         # 開盤區間紀錄：{session_start: {'high': float, 'low': float, 'kbars_count': int}}
         orb_ranges = {}
-        
-        # 滾動成交量紀錄 (用來計算前 5 根 K 棒平均成交量)
-        recent_volumes = []
 
-        # 配置過濾器管道
+        # 配置過濾器管道（未傳入時預設不偷偷啟用 PA 與區間結構濾網）
         pipeline_cfg = filter_config or FilterConfig(
             vol_spike_ratio=vol_spike_ratio,
             mom_day_pct=momentum_threshold if momentum_threshold != 0.0003 else 0.0005,
-            mom_night_pct=momentum_threshold if momentum_threshold != 0.0003 else 0.0003
+            mom_night_pct=momentum_threshold if momentum_threshold != 0.0003 else 0.0003,
+            enable_price_action=False,
+            enable_range_structure=False,
         )
         pipeline = ORBFilterPipeline(pipeline_cfg)
-        
-        def get_session_start_time(dt, session_type):
-            if session_type == 'day':
-                return datetime.combine(dt.date(), datetime.strptime("08:45", "%H:%M").time())
-            else:
-                if dt.hour < 5:
-                    base_date = dt.date() - timedelta(days=1)
-                else:
-                    base_date = dt.date()
-                return datetime.combine(base_date, datetime.strptime("15:00", "%H:%M").time())
+        slip = float(slippage_ticks or 0.0)
+        max_lots_cap = int(max_lots or 0)
+        vol_ma_period = max(1, int(getattr(pipeline_cfg, 'vol_ma_period', 20)))
+        atr_period = max(1, int(orb_atr_period))
 
-        df_len = len(self.df)
-        if df_len == 0:
-            return {'total_trades': 0, 'win_rate': 0.0, 'profit_factor': 0.0, 'max_drawdown': 0.0, 'total_return': 0.0, 'net_profit': 0.0, 'filtered_count': 0}, [], []
-
-        # 計算 ATR
-        if df_len > 1:
-            self.df['prev_close'] = self.df['close'].shift(1)
-            self.df['tr1'] = self.df['high'] - self.df['low']
-            self.df['tr2'] = (self.df['high'] - self.df['prev_close']).abs()
-            self.df['tr3'] = (self.df['low'] - self.df['prev_close']).abs()
-            self.df['tr'] = self.df[['tr1', 'tr2', 'tr3']].max(axis=1)
-            self.df['atr'] = self.df['tr'].rolling(window=orb_atr_period, min_periods=1).mean()
-            self.df['vol_ma_20'] = self.df['volume'].rolling(window=20, min_periods=1).mean()
-            
-            # 計算 VWAP
-            tp = (self.df['high'] + self.df['low'] + self.df['close']) / 3.0
-            cum_tp_v = (tp * self.df['volume']).cumsum()
-            cum_v = self.df['volume'].cumsum()
-            self.df['vwap'] = cum_tp_v / cum_v.replace(0, 1.0)
+        cache = precomputed if precomputed is not None else self._precomputed
+        if (
+            cache is not None
+            and cache.get('orb_atr_period') == atr_period
+            and cache.get('vol_ma_period') == vol_ma_period
+        ):
+            prep = cache
         else:
-            self.df['atr'] = 0.0
-            self.df['vol_ma_20'] = self.df['volume']
-            self.df['vwap'] = self.df['close']
+            prep = self.prepare_arrays(self.df, orb_atr_period=atr_period, vol_ma_period=vol_ma_period)
+
+        df_len = prep['df_len']
+        empty_filter_stats = {
+            'total_signals': 0,
+            'passed_count': 0,
+            'filtered_count': 0,
+            'pass_rate': 0.0,
+            'reject_by_filter': filter_reject_breakdown,
+        }
+        empty_breakdown = {
+            'by_year': [],
+            'by_month': [],
+            'by_session': {
+                'day': self._summarize_trades_subset([]),
+                'night': self._summarize_trades_subset([]),
+            },
+            'by_direction': {
+                'Long': self._summarize_trades_subset([]),
+                'Short': self._summarize_trades_subset([]),
+            },
+            'by_exit_reason': [],
+        }
+        if df_len == 0:
+            return {
+                'total_trades': 0,
+                'win_rate': 0.0,
+                'profit_factor': 0.0,
+                'max_drawdown': 0.0,
+                'calmar_ratio': 0.0,
+                'total_return': 0.0,
+                'net_profit': 0.0,
+                'avg_win': 0.0,
+                'avg_loss': 0.0,
+                'expectancy': 0.0,
+                'max_consecutive_losses': 0,
+                'total_signals': 0,
+                'filtered_count': 0,
+                'pass_rate': 0.0,
+                'filter_stats': empty_filter_stats,
+                'breakdown': empty_breakdown,
+            }, [], []
+
+        datetimes = prep['datetimes']
+        opens = prep['opens']
+        highs = prep['highs']
+        lows = prep['lows']
+        closes = prep['closes']
+        volumes = prep['volumes']
+        sessions = prep['sessions']
+        sess_starts = prep['sess_starts']
+        atrs = prep['atrs']
+        vol_mas = prep['vol_mas']
+        vwaps = prep['vwaps']
+        probe_delta = timedelta(minutes=orb_probe_minutes)
+
+        equity_curve = [{'time': str(datetimes[0]), 'equity': round(capital, 1), 'drawdown_pct': 0.0}]
+
+        def _record_closed_trade(exit_t, raw_exit_price, reason_str, exit_sess_type):
+            nonlocal capital, peak_equity, position
+            if position == 1:
+                actual_exit = float(raw_exit_price) - slip
+            else:
+                actual_exit = float(raw_exit_price) + slip
+
+            gross_pnl = (actual_exit - entry_price) * self.point_value * lots * position
+            costs = self.calculate_costs(entry_price, actual_exit, lots)
+            net_pnl = gross_pnl - costs
+            capital += net_pnl
+            if capital > peak_equity:
+                peak_equity = capital
+            dd_pct = -((peak_equity - capital) / peak_equity * 100.0) if peak_equity > 0 else 0.0
+
+            rng_info = orb_ranges.get(entry_sess_start)
+            orb_range_str = f"{round(rng_info['low'], 1)} - {round(rng_info['high'], 1)}" if rng_info else "N/A"
+            trades.append({
+                'strategy': 'orb_strategy',
+                'contract_type': self.contract_type,
+                'session_type': entry_sess_type,
+                'direction': 'Long' if position == 1 else 'Short',
+                'entry_time': str(entry_time),
+                'exit_time': str(exit_t),
+                'entry_price': round(entry_price, 1),
+                'exit_price': round(actual_exit, 1),
+                'stop_loss': round(stop_loss, 1),
+                'take_profit': round(take_profit, 1),
+                'lots': lots,
+                'net_pnl': round(net_pnl, 1),
+                'capital_after': round(capital, 1),
+                'reason': reason_str,
+                'entry_indicators': {
+                    'orb_range': orb_range_str,
+                    'orb_probe': f"{orb_probe_minutes}m",
+                    'momentum': entry_mom_str,
+                    'vol_ratio': entry_vol_ratio_str,
+                    'vwap': round(entry_vwap_val, 1),
+                    'atr': round(entry_atr_val, 1),
+                    'filter_status': 'PASSED',
+                    'session': f"{'日盤' if entry_sess_type == 'day' else '夜盤'} ORB時段",
+                    'sl_mode': sl_mode,
+                    'slippage_ticks': slip,
+                    'filter_details': entry_filter_snapshot,
+                },
+                'exit_indicators': {
+                    'reason': reason_str,
+                    'pnl_points': round((actual_exit - entry_price) * position, 1),
+                },
+            })
+            position = 0
+            equity_curve.append({'time': str(exit_t), 'equity': round(capital, 1), 'drawdown_pct': round(dd_pct, 2)})
 
         for i in range(df_len):
-            row = self.df.iloc[i]
-            t_cur = row['datetime']
-            c_cur = row['close']
-            h_cur = row['high']
-            l_cur = row['low']
-            o_cur = row['open']
-            v_cur = row['volume']
-            sess_type = row['session']
-            
-            # 維護滾動成交量列表
-            avg_vol = np.mean(recent_volumes) if len(recent_volumes) > 0 else v_cur
-            recent_volumes.append(v_cur)
-            if len(recent_volumes) > 5:
-                recent_volumes.pop(0)
+            t_cur = datetimes[i]
+            c_cur = closes[i]
+            h_cur = highs[i]
+            l_cur = lows[i]
+            o_cur = opens[i]
+            v_cur = volumes[i]
+            sess_type = sessions[i]
 
             # 過濾交易時段
             if session_filter == 'day' and sess_type != 'day':
                 if position != 0:
-                    # 強制平倉
-                    gross_pnl = (c_cur - entry_price) * self.point_value * lots * position
-                    costs = self.calculate_costs(entry_price, c_cur, lots)
-                    net_pnl = gross_pnl - costs
-                    capital += net_pnl
-                    trades.append({
-                        'strategy': 'orb_strategy',
-                        'direction': 'Long' if position == 1 else 'Short',
-                        'entry_time': str(entry_time),
-                        'exit_time': str(t_cur),
-                        'entry_price': round(entry_price, 1),
-                        'exit_price': round(c_cur, 1),
-                        'stop_loss': round(stop_loss, 1),
-                        'take_profit': round(take_profit, 1),
-                        'lots': lots,
-                        'net_pnl': round(net_pnl, 1),
-                        'capital_after': round(capital, 1),
-                        'reason': "日盤外強制平倉",
-                        'entry_indicators': {'filter_status': 'PASSED'},
-                        'exit_indicators': {'reason': "日盤外強制平倉", 'pnl_points': round((c_cur - entry_price) * position, 1)}
-                    })
-                    position = 0
-                    equity_curve.append({'time': str(t_cur), 'equity': round(capital, 1)})
+                    _record_closed_trade(t_cur, c_cur, "日盤外強制平倉", sess_type)
                 continue
             elif session_filter == 'night' and sess_type != 'night':
                 if position != 0:
-                    # 強制平倉
-                    gross_pnl = (c_cur - entry_price) * self.point_value * lots * position
-                    costs = self.calculate_costs(entry_price, c_cur, lots)
-                    net_pnl = gross_pnl - costs
-                    capital += net_pnl
-                    trades.append({
-                        'strategy': 'orb_strategy',
-                        'direction': 'Long' if position == 1 else 'Short',
-                        'entry_time': str(entry_time),
-                        'exit_time': str(t_cur),
-                        'entry_price': round(entry_price, 1),
-                        'exit_price': round(c_cur, 1),
-                        'stop_loss': round(stop_loss, 1),
-                        'take_profit': round(take_profit, 1),
-                        'lots': lots,
-                        'net_pnl': round(net_pnl, 1),
-                        'capital_after': round(capital, 1),
-                        'reason': "夜盤外強制平倉",
-                        'entry_indicators': {'filter_status': 'PASSED'},
-                        'exit_indicators': {'reason': "夜盤外強制平倉", 'pnl_points': round((c_cur - entry_price) * position, 1)}
-                    })
-                    position = 0
-                    equity_curve.append({'time': str(t_cur), 'equity': round(capital, 1)})
+                    _record_closed_trade(t_cur, c_cur, "夜盤外強制平倉", sess_type)
                 continue
 
-            sess_start = get_session_start_time(t_cur, sess_type)
-            probe_end = sess_start + timedelta(minutes=orb_probe_minutes)
+            sess_start = sess_starts[i]
+            probe_end = sess_start + probe_delta
 
             # A. 部位管理 (持倉中)
             if position != 0:
                 triggered = False
                 exit_reason = ""
-                exit_price_actual = 0.0
-                
-                # 檢查止損與止盈
+                exit_price_raw = 0.0
+
                 if position == 1:
                     if l_cur <= stop_loss:
                         triggered = True
-                        exit_price_actual = stop_loss
+                        exit_price_raw = stop_loss
                         exit_reason = "SL (止損)"
                     elif h_cur >= take_profit:
                         triggered = True
-                        exit_price_actual = take_profit
+                        exit_price_raw = take_profit
                         exit_reason = "TP (止盈)"
                 elif position == -1:
                     if h_cur >= stop_loss:
                         triggered = True
-                        exit_price_actual = stop_loss
+                        exit_price_raw = stop_loss
                         exit_reason = "SL (止損)"
                     elif l_cur <= take_profit:
                         triggered = True
-                        exit_price_actual = take_profit
+                        exit_price_raw = take_profit
                         exit_reason = "TP (止盈)"
-                
-                # 檢查是否為時段切換或最後一根K棒
+
                 if not triggered:
                     is_last_kbar = (i == df_len - 1)
-                    is_session_change = False
-                    if i < df_len - 1:
-                        next_row = self.df.iloc[i + 1]
-                        if next_row['session'] != sess_type:
-                            is_session_change = True
-                    
+                    is_session_change = (i < df_len - 1 and sessions[i + 1] != sess_type)
                     if is_session_change:
                         triggered = True
-                        exit_price_actual = c_cur
+                        exit_price_raw = c_cur
                         exit_reason = f"{'日盤' if sess_type == 'day' else '夜盤'}結束強制平倉"
                     elif is_last_kbar:
                         triggered = True
-                        exit_price_actual = c_cur
+                        exit_price_raw = c_cur
                         exit_reason = "回測終點強制平倉"
 
                 if triggered:
-                    gross_pnl = (exit_price_actual - entry_price) * self.point_value * lots * position
-                    costs = self.calculate_costs(entry_price, exit_price_actual, lots)
-                    net_pnl = gross_pnl - costs
-                    capital += net_pnl
-                    
-                    trades.append({
-                        'strategy': 'orb_strategy',
-                        'direction': 'Long' if position == 1 else 'Short',
-                        'entry_time': str(entry_time),
-                        'exit_time': str(t_cur),
-                        'entry_price': round(entry_price, 1),
-                        'exit_price': round(exit_price_actual, 1),
-                        'stop_loss': round(stop_loss, 1),
-                        'take_profit': round(take_profit, 1),
-                        'lots': lots,
-                        'net_pnl': round(net_pnl, 1),
-                        'capital_after': round(capital, 1),
-                        'reason': exit_reason,
-                        'entry_indicators': {
-                            'orb_range': f"{round(orb_ranges[entry_sess_start]['low'], 1)} - {round(orb_ranges[entry_sess_start]['high'], 1)}" if entry_sess_start in orb_ranges else "N/A",
-                            'orb_probe': f"{orb_probe_minutes}m",
-                            'filter_status': 'PASSED',
-                            'session': f"{'日盤' if sess_type == 'day' else '夜盤'} ORB時段",
-                            'sl_mode': sl_mode
-                        },
-                        'exit_indicators': {
-                            'reason': exit_reason,
-                            'pnl_points': round((exit_price_actual - entry_price) * position, 1)
-                        }
-                    })
-                    
-                    position = 0
-                    equity_curve.append({'time': str(t_cur), 'equity': round(capital, 1)})
+                    _record_closed_trade(t_cur, exit_price_raw, exit_reason, sess_type)
                 continue
 
             # B. 區間建立與突破進場 (無部位)
             if sess_start not in orb_ranges:
                 orb_ranges[sess_start] = {'high': -999999.0, 'low': 999999.0, 'kbars_count': 0}
-            
-            # 在開盤收集時間內，持續更新 ORB 區間
+
             if sess_start <= t_cur <= probe_end:
-                orb_ranges[sess_start]['high'] = max(orb_ranges[sess_start]['high'], h_cur)
-                orb_ranges[sess_start]['low'] = min(orb_ranges[sess_start]['low'], l_cur)
+                if h_cur > orb_ranges[sess_start]['high']:
+                    orb_ranges[sess_start]['high'] = h_cur
+                if l_cur < orb_ranges[sess_start]['low']:
+                    orb_ranges[sess_start]['low'] = l_cur
                 orb_ranges[sess_start]['kbars_count'] += 1
                 continue
-            
-            # 超過收集時間後，進行突破監控
-            if t_cur > probe_end:
-                # 確保該時段尚未交易過，且區間有效
-                if sess_start not in session_traded:
-                    rng = orb_ranges[sess_start]
-                    if rng['kbars_count'] > 0:
-                        # 檢查突破
-                        is_buy = c_cur > rng['high'] + orb_breakout_ticks
-                        is_sell = c_cur < rng['low'] - orb_breakout_ticks
-                        
-                        if is_buy or is_sell:
-                            direction = "LONG" if is_buy else "SHORT"
-                            vol_ma_val = row.get('vol_ma_20', avg_vol)
-                            atr_val = row.get('atr', 0.0)
-                            vwap_val = row.get('vwap', 0.0)
 
-                            filter_ctx = {
-                                "direction": direction,
-                                "current_price": float(c_cur),
-                                "current_volume": int(v_cur),
-                                "vol_ma": float(vol_ma_val),
-                                "bar_open": float(o_cur),
-                                "bar_close": float(c_cur),
-                                "session": str(sess_type).lower(),
-                                "vwap": float(vwap_val),
-                                "orb_high": float(rng['high']),
-                                "orb_low": float(rng['low']),
-                                "atr": float(atr_val)
-                            }
+            if t_cur > probe_end and sess_start not in session_traded:
+                rng = orb_ranges[sess_start]
+                if rng['kbars_count'] > 0:
+                    is_buy = c_cur > rng['high'] + orb_breakout_ticks
+                    is_sell = c_cur < rng['low'] - orb_breakout_ticks
 
-                            filter_res = pipeline.filter(filter_ctx)
+                    if is_buy or is_sell:
+                        direction = "LONG" if is_buy else "SHORT"
+                        vol_ma_val = float(vol_mas[i])
+                        atr_val = float(atrs[i])
+                        vwap_val = float(vwaps[i])
 
-                            if not filter_res.passed:
-                                filtered_count += 1
+                        filter_ctx = {
+                            "direction": direction,
+                            "current_price": float(c_cur),
+                            "current_volume": int(v_cur),
+                            "vol_ma": vol_ma_val,
+                            "bar_open": float(o_cur),
+                            "bar_close": float(c_cur),
+                            "bar_high": float(h_cur),
+                            "bar_low": float(l_cur),
+                            "session": str(sess_type).lower(),
+                            "vwap": vwap_val,
+                            "orb_high": float(rng['high']),
+                            "orb_low": float(rng['low']),
+                            "atr": atr_val,
+                        }
+
+                        total_signals += 1
+                        filter_res = pipeline.filter(filter_ctx)
+
+                        if not filter_res.passed:
+                            filtered_count += 1
+                            for reason_txt in filter_res.reasons:
+                                key = reason_txt.split(":", 1)[0].strip()
+                                if key in filter_reject_breakdown:
+                                    filter_reject_breakdown[key] += 1
+                            if not retry_after_filter_reject:
                                 session_traded.add(sess_start)
-                                continue
+                            continue
 
-                            if is_buy:
-                                position = 1
-                                entry_price = c_cur
-                                entry_time = t_cur
-                                
-                                atr_val = self.df.loc[i - 1, 'atr'] if i > 0 else row.get('atr', 0.0)
-                                stop_loss, risk_points = self.calculate_orb_stop_loss(
-                                    sl_mode=sl_mode,
-                                    direction=1,
-                                    entry_price=entry_price,
-                                    k_high=h_cur,
-                                    k_low=l_cur,
-                                    orb_range=rng,
-                                    atr_val=atr_val,
-                                    min_sl_points=min_sl_points,
-                                    fixed_sl_points=fixed_sl_points,
-                                    orb_atr_multiplier=orb_atr_multiplier,
-                                    orb_breakout_ticks=orb_breakout_ticks
-                                )
-                                take_profit = entry_price + risk_points * rr_ratio
-                                
-                                lots_to_trade = int((capital * self.risk_pct) / (risk_points * self.point_value))
-                                if lots_to_trade < 1 and force_min_lot:
-                                    min_margin = 50000.0 if self.contract_type == 'MTX' else 200000.0
-                                    if capital >= min_margin:
-                                        lots_to_trade = 1
-                                        
-                                if lots_to_trade >= 1:
-                                    lots = lots_to_trade
-                                    session_traded.add(sess_start)
-                                    entry_sess_start = sess_start
-                                else:
-                                    position = 0
-                                    
-                            elif is_sell:
-                                position = -1
-                                entry_price = c_cur
-                                entry_time = t_cur
-                                
-                                atr_val = self.df.loc[i - 1, 'atr'] if i > 0 else row.get('atr', 0.0)
-                                stop_loss, risk_points = self.calculate_orb_stop_loss(
-                                    sl_mode=sl_mode,
-                                    direction=-1,
-                                    entry_price=entry_price,
-                                    k_high=h_cur,
-                                    k_low=l_cur,
-                                    orb_range=rng,
-                                    atr_val=atr_val,
-                                    min_sl_points=min_sl_points,
-                                    fixed_sl_points=fixed_sl_points,
-                                    orb_atr_multiplier=orb_atr_multiplier,
-                                    orb_breakout_ticks=orb_breakout_ticks
-                                )
-                                take_profit = entry_price - risk_points * rr_ratio
-                                
-                                lots_to_trade = int((capital * self.risk_pct) / (risk_points * self.point_value))
-                                if lots_to_trade < 1 and force_min_lot:
-                                    min_margin = 50000.0 if self.contract_type == 'MTX' else 200000.0
-                                    if capital >= min_margin:
-                                        lots_to_trade = 1
-                                        
-                                if lots_to_trade >= 1:
-                                    lots = lots_to_trade
-                                    session_traded.add(sess_start)
-                                    entry_sess_start = sess_start
-                                else:
-                                    position = 0
+                        dir_sign = 1 if is_buy else -1
+                        filled_entry = float(c_cur) + slip if dir_sign == 1 else float(c_cur) - slip
+                        sl_atr_val = float(atrs[i - 1]) if i > 0 else atr_val
 
-        # C. 回測統計指標計算
+                        calc_sl, risk_points = self.calculate_orb_stop_loss(
+                            sl_mode=sl_mode,
+                            direction=dir_sign,
+                            entry_price=filled_entry,
+                            k_high=h_cur,
+                            k_low=l_cur,
+                            orb_range=rng,
+                            atr_val=sl_atr_val,
+                            min_sl_points=min_sl_points,
+                            fixed_sl_points=fixed_sl_points,
+                            orb_atr_multiplier=orb_atr_multiplier,
+                            orb_breakout_ticks=orb_breakout_ticks,
+                        )
+                        calc_tp = filled_entry + risk_points * rr_ratio if dir_sign == 1 else filled_entry - risk_points * rr_ratio
+
+                        lots_to_trade = int((capital * self.risk_pct) / (risk_points * self.point_value)) if risk_points > 0 else 0
+                        if lots_to_trade < 1 and force_min_lot:
+                            min_margin = 50000.0 if self.contract_type == 'MTX' else 200000.0
+                            if capital >= min_margin:
+                                lots_to_trade = 1
+                        if max_lots_cap > 0 and lots_to_trade > max_lots_cap:
+                            lots_to_trade = max_lots_cap
+
+                        if lots_to_trade >= 1:
+                            position = dir_sign
+                            entry_price = filled_entry
+                            entry_time = t_cur
+                            stop_loss = calc_sl
+                            take_profit = calc_tp
+                            lots = lots_to_trade
+                            session_traded.add(sess_start)
+                            entry_sess_start = sess_start
+                            entry_sess_type = sess_type
+                            entry_vwap_val = vwap_val
+                            entry_atr_val = atr_val
+                            entry_filter_snapshot = self._build_filter_snapshot(pipeline_cfg, filter_res, filter_ctx)
+                            vr = entry_filter_snapshot['volume_spike']['vol_ratio']
+                            if vr is None and vol_ma_val > 0:
+                                vr = round(float(v_cur) / vol_ma_val, 2)
+                            entry_vol_ratio_str = f"{vr:.2f}x" if vr is not None else "N/A"
+                            mp = entry_filter_snapshot['momentum']['mom_pct']
+                            if mp is None and o_cur > 0:
+                                raw_p = (c_cur - o_cur) / o_cur
+                                mp = round((raw_p if dir_sign == 1 else -raw_p) * 100.0, 4)
+                            entry_mom_str = f"{mp:.3f}%" if mp is not None else "N/A"
+
+        # C. 回測統計指標與多維度拆解計算
         net_profit = capital - self.start_capital
         total_return = (net_profit / self.start_capital) * 100.0
-        
+
         if len(trades) > 0:
             wins = [t for t in trades if t['net_pnl'] > 0]
             losses = [t for t in trades if t['net_pnl'] <= 0]
             win_rate = (len(wins) / len(trades)) * 100.0
-            
+
             total_win = sum(t['net_pnl'] for t in wins)
             total_loss = abs(sum(t['net_pnl'] for t in losses))
             profit_factor = total_win / total_loss if total_loss > 0 else total_win
-            
-            # 最大回撤
-            equity_series = [t['capital_after'] for t in trades]
-            peak = self.start_capital
+
+            avg_win = (total_win / len(wins)) if wins else 0.0
+            avg_loss = (sum(t['net_pnl'] for t in losses) / len(losses)) if losses else 0.0
+            expectancy = sum(t['net_pnl'] for t in trades) / len(trades)
+
+            # 最大連虧次數與最大回撤
+            peak = float(self.start_capital)
             max_dd = 0.0
-            for eq in equity_series:
+            consec_losses = 0
+            max_consec_losses = 0
+            for t in trades:
+                eq = t['capital_after']
                 if eq > peak:
                     peak = eq
-                dd = (peak - eq) / peak * 100.0
+                dd = (peak - eq) / peak * 100.0 if peak > 0 else 0.0
                 if dd > max_dd:
                     max_dd = dd
+                if t['net_pnl'] <= 0:
+                    consec_losses += 1
+                    if consec_losses > max_consec_losses:
+                        max_consec_losses = consec_losses
+                else:
+                    consec_losses = 0
         else:
             win_rate = 0.0
             profit_factor = 0.0
             max_dd = 0.0
-            
+            avg_win = 0.0
+            avg_loss = 0.0
+            expectancy = 0.0
+            max_consec_losses = 0
+
+        calmar_ratio = (total_return / max_dd) if max_dd > 0 else (total_return if total_return > 0 else 0.0)
+        pass_rate = (len(trades) / total_signals * 100.0) if total_signals > 0 else 0.0
+
+        # 多維度拆解
+        by_year_map = {}
+        by_month_map = {}
+        by_exit_map = {}
+        for t in trades:
+            et = str(t['entry_time'])
+            yr = et[:4]
+            mo = et[:7]
+            by_year_map.setdefault(yr, []).append(t)
+            by_month_map.setdefault(mo, []).append(t)
+            rsn = t.get('reason', '其他')
+            by_exit_map.setdefault(rsn, []).append(t)
+
+        by_year = [
+            {'period': k, **self._summarize_trades_subset(v)}
+            for k, v in sorted(by_year_map.items())
+        ]
+        by_month = [
+            {'period': k, **self._summarize_trades_subset(v)}
+            for k, v in sorted(by_month_map.items())
+        ]
+        by_session = {
+            'day': self._summarize_trades_subset([t for t in trades if t.get('session_type') == 'day']),
+            'night': self._summarize_trades_subset([t for t in trades if t.get('session_type') == 'night']),
+        }
+        by_direction = {
+            'Long': self._summarize_trades_subset([t for t in trades if t.get('direction') == 'Long']),
+            'Short': self._summarize_trades_subset([t for t in trades if t.get('direction') == 'Short']),
+        }
+        by_exit_reason = sorted(
+            [
+                {
+                    'reason': rsn,
+                    'count': len(lst),
+                    'pct': round(len(lst) / len(trades) * 100.0, 2) if trades else 0.0,
+                    'net_pnl': round(sum(x['net_pnl'] for x in lst), 1),
+                }
+                for rsn, lst in by_exit_map.items()
+            ],
+            key=lambda x: (-x['count'], -x['net_pnl']),
+        )
+
+        filter_stats = {
+            'total_signals': total_signals,
+            'passed_count': len(trades),
+            'filtered_count': filtered_count,
+            'pass_rate': round(pass_rate, 2),
+            'reject_by_filter': filter_reject_breakdown,
+        }
+        breakdown = {
+            'by_year': by_year,
+            'by_month': by_month,
+            'by_session': by_session,
+            'by_direction': by_direction,
+            'by_exit_reason': by_exit_reason,
+        }
+
         metrics = {
             'total_trades': len(trades),
             'win_rate': round(win_rate, 2),
             'profit_factor': round(profit_factor, 2),
             'max_drawdown': round(max_dd, 2),
+            'calmar_ratio': round(calmar_ratio, 2),
             'total_return': round(total_return, 2),
             'net_profit': round(net_profit, 2),
-            'filtered_count': filtered_count
+            'avg_win': round(avg_win, 1),
+            'avg_loss': round(avg_loss, 1),
+            'expectancy': round(expectancy, 1),
+            'max_consecutive_losses': max_consec_losses,
+            'total_signals': total_signals,
+            'filtered_count': filtered_count,
+            'pass_rate': round(pass_rate, 2),
+            'filter_stats': filter_stats,
+            'breakdown': breakdown,
         }
-        
+
         return metrics, trades, equity_curve
 
+
+_ORB_WORKER_DF_1K = None
+
+
+def _init_orb_worker(df_1k):
+    """ProcessPool initializer caching shared 1K DataFrame per worker process."""
+    global _ORB_WORKER_DF_1K
+    _ORB_WORKER_DF_1K = df_1k
 
 
 def _orb_backtest_worker(args):
     """
     用於多進程並行回測的頂層 Worker 函數。
+    同時支援新版 dict task（搭配 _ORB_WORKER_DF_1K）與舊版 tuple 呼叫。
     """
-    df_1k, contract_type, start_capital, risk_pct, session_filter, probe, breakout, mom, vol, force_min_lot, sl_mode = args
-    simulator = ORBBacktestSimulator(df_1k, start_capital=start_capital, contract_type=contract_type)
+    if isinstance(args, dict):
+        df_src = args.get('df_1k') if args.get('df_1k') is not None else _ORB_WORKER_DF_1K
+        contract_type = args['contract_type']
+        start_capital = args['start_capital']
+        risk_pct = args['risk_pct']
+        session_filter = args['session_filter']
+        probe = int(args['probe'])
+        breakout = int(args['breakout'])
+        mom = float(args['mom'])
+        vol = float(args['vol'])
+        rr_ratio = float(args['rr_ratio'])
+        sl_mode = args['sl_mode']
+        enable_vwap = bool(args['enable_vwap'])
+        force_min_lot = bool(args['force_min_lot'])
+        orb_atr_period = int(args.get('orb_atr_period', 14))
+        orb_atr_multiplier = float(args.get('orb_atr_multiplier', 1.5))
+        min_sl_points = float(args.get('min_sl_points', 20.0))
+        fixed_sl_points = float(args.get('fixed_sl_points', 30.0))
+        max_lots = int(args.get('max_lots', 0))
+        slippage_ticks = float(args.get('slippage_ticks', 0.0))
+        retry_after_filter_reject = bool(args.get('retry_after_filter_reject', True))
+        base_f = args.get('base_filter_config') or {}
+
+        filter_cfg = FilterConfig(
+            enable_volume_spike=bool(base_f.get('enable_volume_spike', True)),
+            vol_spike_ratio=vol,
+            vol_ma_period=int(base_f.get('vol_ma_period', 20)),
+            enable_momentum=bool(base_f.get('enable_momentum', True)),
+            mom_day_pct=mom,
+            mom_night_pct=mom,
+            enable_vwap=enable_vwap,
+            enable_over_extension=bool(base_f.get('enable_over_extension', True)),
+            over_ext_atr_mult=float(base_f.get('over_ext_atr_mult', 2.0)),
+            over_ext_orb_mult=float(base_f.get('over_ext_orb_mult', 1.5)),
+            enable_price_action=bool(base_f.get('enable_price_action', False)),
+            min_body_ratio=float(base_f.get('min_body_ratio', 0.4)),
+            max_shadow_ratio=float(base_f.get('max_shadow_ratio', 0.5)),
+            enable_range_structure=bool(base_f.get('enable_range_structure', False)),
+            max_range_atr_mult=float(base_f.get('max_range_atr_mult', 2.5)),
+            min_range_atr_mult=float(base_f.get('min_range_atr_mult', 0.3)),
+        )
+    else:
+        # Legacy tuple fallback (9-tuple or 11-tuple)
+        if len(args) == 9:
+            df_src, contract_type, start_capital, risk_pct, session_filter, probe, breakout, mom, vol = args
+            force_min_lot, sl_mode = True, 'bar_extreme'
+        else:
+            df_src, contract_type, start_capital, risk_pct, session_filter, probe, breakout, mom, vol, force_min_lot, sl_mode = args
+        rr_ratio = 2.0
+        enable_vwap = True
+        orb_atr_period = 14
+        orb_atr_multiplier = 2.0
+        min_sl_points = 20.0
+        fixed_sl_points = 30.0
+        max_lots = 0
+        slippage_ticks = 0.0
+        retry_after_filter_reject = True
+        filter_cfg = None
+
+    simulator = ORBBacktestSimulator(df_src, start_capital=start_capital, contract_type=contract_type)
     simulator.risk_pct = risk_pct
-    
+
     metrics, _, _ = simulator.run_strategy(
         orb_probe_minutes=probe,
         orb_breakout_ticks=breakout,
         momentum_threshold=mom,
         vol_spike_ratio=vol,
-        rr_ratio=2.0,
+        rr_ratio=rr_ratio,
         session_filter=session_filter,
+        orb_atr_period=orb_atr_period,
+        orb_atr_multiplier=orb_atr_multiplier,
         force_min_lot=force_min_lot,
         sl_mode=sl_mode,
-        min_sl_points=20.0,
-        fixed_sl_points=30.0,
-        orb_atr_multiplier=2.0
+        min_sl_points=min_sl_points,
+        fixed_sl_points=fixed_sl_points,
+        filter_config=filter_cfg,
+        max_lots=max_lots,
+        slippage_ticks=slippage_ticks,
+        retry_after_filter_reject=retry_after_filter_reject,
     )
-    
+
+    point_val = 200.0 if contract_type == 'TX' else 50.0
+    total_trades = metrics['total_trades']
+    win_trades = int(round(total_trades * (metrics['win_rate'] / 100.0)))
+
     return {
         'params': {
+            'orb_probe_minutes': probe,
+            'orb_breakout_ticks': breakout,
+            'rr_ratio': rr_ratio,
+            'momentum_threshold': mom,
+            'vol_spike_ratio': vol,
+            'sl_mode': sl_mode,
+            'enable_vwap': enable_vwap,
+            # Legacy uppercase aliases for backward compatibility
             'ORB_PROBE_MINUTES': probe,
             'ORB_BREAKOUT_TICKS': breakout,
             'MOMENTUM_THRESHOLD': mom,
             'VOL_SPIKE_RATIO': vol,
-            'SL_MODE': sl_mode
+            'SL_MODE': sl_mode,
         },
         'summary': {
-            'totalTrades': metrics['total_trades'],
+            'totalTrades': total_trades,
             'winRate': round(metrics['win_rate'] / 100.0, 4),
-            'winTrades': int(round(metrics['total_trades'] * (metrics['win_rate']/100.0))),
-            'lossTrades': metrics['total_trades'] - int(round(metrics['total_trades'] * (metrics['win_rate']/100.0))),
+            'winTrades': win_trades,
+            'lossTrades': total_trades - win_trades,
             'profitFactor': metrics['profit_factor'],
-            'netPnL': round(metrics['net_profit'] / (50.0 if contract_type == 'MTX' else 200.0), 1)
-        }
+            'netPnL': round(metrics['net_profit'] / point_val, 1),
+            'netProfit': metrics['net_profit'],
+            'totalReturn': metrics['total_return'],
+            'maxDrawdown': metrics['max_drawdown'],
+            'calmarRatio': metrics['calmar_ratio'],
+            'expectancy': metrics['expectancy'],
+        },
     }
 
 
-def run_orb_parameter_optimization(df_1k, contract_type='MTX', start_capital=1000000.0, risk_pct=0.01, session_filter='both', force_min_lot=True):
+def run_orb_parameter_optimization(
+    df_1k,
+    contract_type='MTX',
+    start_capital=1000000.0,
+    risk_pct=0.01,
+    session_filter='both',
+    force_min_lot=True,
+    probe_list=None,
+    rr_list=None,
+    vol_spike_list=None,
+    momentum_list=None,
+    sl_mode_list=None,
+    vwap_list=None,
+    breakout_ticks=5,
+    orb_atr_period=14,
+    orb_atr_multiplier=1.5,
+    min_sl_points=20.0,
+    fixed_sl_points=30.0,
+    max_lots=0,
+    slippage_ticks=0.0,
+    retry_after_filter_reject=True,
+    base_filter_config=None,
+    sort_by='calmar',
+    min_trades=5,
+    max_combinations=240,
+):
     """
-    對 ORB 策略進行多進程參數網格搜尋。
+    對 ORB 策略進行多進程參數網格搜尋（支援自訂網格、RR、VWAP 與多目標排序）。
     """
     import concurrent.futures
     import multiprocessing
-    
-    orb_probe_range = [5, 10, 15, 20, 30]
-    orb_breakout_range = [3, 5, 8, 10]
-    momentum_range = [0.0002, 0.0003, 0.0005, 0.0007]
-    vol_spike_range = [1.0, 1.2, 1.5, 2.0]
-    sl_modes = ['bar_extreme', 'range_edge', 'atr_dynamic', 'fixed_points']
-    
+
+    orb_probe_range = list(probe_list) if probe_list else [10, 15, 30]
+    rr_range = list(rr_list) if rr_list else [1.5, 2.0, 3.0]
+    vol_spike_range = list(vol_spike_list) if vol_spike_list else [1.2, 1.5]
+    momentum_range = list(momentum_list) if momentum_list else [0.0003, 0.0005]
+    sl_modes = list(sl_mode_list) if sl_mode_list else ['bar_extreme', 'atr_dynamic']
+    vwap_flags = list(vwap_list) if vwap_list is not None and len(vwap_list) > 0 else [True]
+
+    total_combos = (
+        len(orb_probe_range)
+        * len(rr_range)
+        * len(vol_spike_range)
+        * len(momentum_range)
+        * len(sl_modes)
+        * len(vwap_flags)
+    )
+    if total_combos == 0:
+        raise ValueError("網格參數不可為空，請至少各選一項。")
+    if total_combos > max_combinations:
+        raise ValueError(f"參數組合數量 ({total_combos}) 超過上限 ({max_combinations})，請精簡勾選項目。")
+
     tasks = []
     for probe in orb_probe_range:
-        for breakout in orb_breakout_range:
-            for mom in momentum_range:
-                for vol in vol_spike_range:
+        for rr in rr_range:
+            for vol in vol_spike_range:
+                for mom in momentum_range:
                     for sl_mode in sl_modes:
-                        tasks.append((
-                            df_1k, contract_type, start_capital, risk_pct, session_filter,
-                            probe, breakout, mom, vol, force_min_lot, sl_mode
-                        ))
-                        
+                        for vwap_on in vwap_flags:
+                            tasks.append({
+                                'contract_type': contract_type,
+                                'start_capital': start_capital,
+                                'risk_pct': risk_pct,
+                                'session_filter': session_filter,
+                                'probe': probe,
+                                'breakout': breakout_ticks,
+                                'rr_ratio': rr,
+                                'vol': vol,
+                                'mom': mom,
+                                'sl_mode': sl_mode,
+                                'enable_vwap': vwap_on,
+                                'force_min_lot': force_min_lot,
+                                'orb_atr_period': orb_atr_period,
+                                'orb_atr_multiplier': orb_atr_multiplier,
+                                'min_sl_points': min_sl_points,
+                                'fixed_sl_points': fixed_sl_points,
+                                'max_lots': max_lots,
+                                'slippage_ticks': slippage_ticks,
+                                'retry_after_filter_reject': retry_after_filter_reject,
+                                'base_filter_config': base_filter_config or {},
+                            })
+
     results = []
-    num_workers = max(1, multiprocessing.cpu_count() - 1)
-    print(f"\n[ORB優化] 啟動 {num_workers} 個子進程並行執行 {len(tasks)} 組參數組合...")
-    
-    # 在 Windows + Uvicorn 下，為了防止 Multiprocessing 的啟動問題，
-    # 這裡加入 try-except，如果 spawn 失敗就 fallback 到單線程或 ThreadPool 執行
-    try:
-        with concurrent.futures.ProcessPoolExecutor(max_workers=num_workers) as executor:
-            futures = {executor.submit(_orb_backtest_worker, t): t for t in tasks}
-            completed = 0
-            total = len(tasks)
-            for fut in concurrent.futures.as_completed(futures):
-                results.append(fut.result())
-                completed += 1
-                if completed % 40 == 0 or completed == total:
-                    print(f"進度: {completed}/{total} ({completed/total*100:.1f}%)")
-    except Exception as e:
-        print(f"[ORB優化] 多進程執行失敗 ({e})，切換至執行緒池執行...")
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-            futures = {executor.submit(_orb_backtest_worker, t): t for t in tasks}
-            completed = 0
-            total = len(tasks)
-            for fut in concurrent.futures.as_completed(futures):
-                results.append(fut.result())
-                completed += 1
-                if completed % 40 == 0 or completed == total:
-                    print(f"進度: {completed}/{total} ({completed/total*100:.1f}%)")
-                    
-    # A. 篩選與排序
-    filtered_results = [r for r in results if r['summary']['totalTrades'] >= 15]
-    filtered_results.sort(key=lambda x: (
-        -x['summary']['winRate'],
-        -x['summary']['profitFactor'],
-        -x['summary']['netPnL']
-    ))
-    
+    base_f = base_filter_config or {}
+    base_vol_ma_period = max(1, int(base_f.get('vol_ma_period', 20)))
+    precomputed = ORBBacktestSimulator.prepare_arrays(
+        df_1k,
+        orb_atr_period=orb_atr_period,
+        vol_ma_period=base_vol_ma_period,
+    )
+    simulator = ORBBacktestSimulator(
+        df_1k,
+        start_capital=start_capital,
+        contract_type=contract_type,
+        precomputed=precomputed,
+    )
+    simulator.risk_pct = risk_pct
+    point_val = 200.0 if contract_type == 'TX' else 50.0
+
+    print(f"\n[ORB優化] 使用預計算陣列執行 {len(tasks)} 組參數組合...")
+    for idx_t, t in enumerate(tasks, start=1):
+        filter_cfg = FilterConfig(
+            enable_volume_spike=bool(base_f.get('enable_volume_spike', True)),
+            vol_spike_ratio=float(t['vol']),
+            vol_ma_period=base_vol_ma_period,
+            enable_momentum=bool(base_f.get('enable_momentum', True)),
+            mom_day_pct=float(t['mom']),
+            mom_night_pct=float(t['mom']),
+            enable_vwap=bool(t['enable_vwap']),
+            enable_over_extension=bool(base_f.get('enable_over_extension', True)),
+            over_ext_atr_mult=float(base_f.get('over_ext_atr_mult', 2.0)),
+            over_ext_orb_mult=float(base_f.get('over_ext_orb_mult', 1.5)),
+            enable_price_action=bool(base_f.get('enable_price_action', False)),
+            min_body_ratio=float(base_f.get('min_body_ratio', 0.4)),
+            max_shadow_ratio=float(base_f.get('max_shadow_ratio', 0.5)),
+            enable_range_structure=bool(base_f.get('enable_range_structure', False)),
+            max_range_atr_mult=float(base_f.get('max_range_atr_mult', 2.5)),
+            min_range_atr_mult=float(base_f.get('min_range_atr_mult', 0.3)),
+        )
+        metrics, _, _ = simulator.run_strategy(
+            orb_probe_minutes=int(t['probe']),
+            orb_breakout_ticks=int(t['breakout']),
+            momentum_threshold=float(t['mom']),
+            vol_spike_ratio=float(t['vol']),
+            rr_ratio=float(t['rr_ratio']),
+            session_filter=session_filter,
+            orb_atr_period=orb_atr_period,
+            orb_atr_multiplier=orb_atr_multiplier,
+            force_min_lot=force_min_lot,
+            sl_mode=t['sl_mode'],
+            min_sl_points=min_sl_points,
+            fixed_sl_points=fixed_sl_points,
+            filter_config=filter_cfg,
+            max_lots=max_lots,
+            slippage_ticks=slippage_ticks,
+            retry_after_filter_reject=retry_after_filter_reject,
+            precomputed=precomputed,
+        )
+        total_trades = metrics['total_trades']
+        win_trades = int(round(total_trades * (metrics['win_rate'] / 100.0)))
+        results.append({
+            'params': {
+                'orb_probe_minutes': int(t['probe']),
+                'orb_breakout_ticks': int(t['breakout']),
+                'rr_ratio': float(t['rr_ratio']),
+                'momentum_threshold': float(t['mom']),
+                'vol_spike_ratio': float(t['vol']),
+                'sl_mode': t['sl_mode'],
+                'enable_vwap': bool(t['enable_vwap']),
+                'ORB_PROBE_MINUTES': int(t['probe']),
+                'ORB_BREAKOUT_TICKS': int(t['breakout']),
+                'MOMENTUM_THRESHOLD': float(t['mom']),
+                'VOL_SPIKE_RATIO': float(t['vol']),
+                'SL_MODE': t['sl_mode'],
+            },
+            'summary': {
+                'totalTrades': total_trades,
+                'winRate': round(metrics['win_rate'] / 100.0, 4),
+                'winTrades': win_trades,
+                'lossTrades': total_trades - win_trades,
+                'profitFactor': metrics['profit_factor'],
+                'netPnL': round(metrics['net_profit'] / point_val, 1),
+                'netProfit': metrics['net_profit'],
+                'totalReturn': metrics['total_return'],
+                'maxDrawdown': metrics['max_drawdown'],
+                'calmarRatio': metrics['calmar_ratio'],
+                'expectancy': metrics['expectancy'],
+            },
+        })
+        if idx_t % 20 == 0 or idx_t == len(tasks):
+            print(f"進度: {idx_t}/{len(tasks)} ({idx_t/len(tasks)*100:.1f}%)")
+
+    # A. 篩選與多目標排序
+    filtered_results = [r for r in results if r['summary']['totalTrades'] >= int(min_trades)]
+    sort_key_map = {
+        'calmar': lambda x: (-x['summary']['calmarRatio'], -x['summary']['profitFactor'], -x['summary']['netProfit']),
+        'net_profit': lambda x: (-x['summary']['netProfit'], -x['summary']['calmarRatio'], -x['summary']['profitFactor']),
+        'profit_factor': lambda x: (-x['summary']['profitFactor'], -x['summary']['calmarRatio'], -x['summary']['netProfit']),
+        'win_rate': lambda x: (-x['summary']['winRate'], -x['summary']['profitFactor'], -x['summary']['netProfit']),
+    }
+    sorter = sort_key_map.get(sort_by, sort_key_map['calmar'])
+    filtered_results.sort(key=sorter)
+
     # B. 寫入報告檔案
     log_dir = os.path.join(os.getcwd(), 'logs', 'backtest')
     if not os.path.exists(log_dir):
         os.makedirs(log_dir)
-        
+
     import datetime as dt_module
     timestamp = dt_module.datetime.now().strftime('%Y%m%d-%H%M%S')
-    
+
     start_date_str = df_1k['datetime'].min().strftime('%Y-%m-%d') if len(df_1k) > 0 else 'N/A'
     end_date_str = df_1k['datetime'].max().strftime('%Y-%m-%d') if len(df_1k) > 0 else 'N/A'
-    
+
     json_path = os.path.join(log_dir, f"orb-optimizer-report-{timestamp}.json")
     md_path = os.path.join(log_dir, f"orb-optimizer-report-{timestamp}.md")
-    
+
     report_data = {
         'metadata': {
             'contract_type': contract_type,
             'start_date': start_date_str,
             'end_date': end_date_str,
             'session_filter': session_filter,
-            'execution_time': dt_module.datetime.now().isoformat()
+            'sort_by': sort_by,
+            'min_trades': min_trades,
+            'execution_time': dt_module.datetime.now().isoformat(),
         },
         'results': results,
-        'filtered_results': filtered_results
+        'filtered_results': filtered_results,
     }
     with open(json_path, 'w', encoding='utf-8') as f:
         json.dump(report_data, f, ensure_ascii=False, indent=2)
-        
+
     md_content = f"# 🏆 ORB 開盤區間突破 - 最佳參數優化報告 ({contract_type})\n\n"
     md_content += f"* **執行時間**：{dt_module.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
     md_content += f"* **數據範圍**：{start_date_str} 至 {end_date_str}\n"
     md_content += f"* **交易時段過濾**：{session_filter}\n"
-    md_content += f"* **過濾條件**：總交易次數必須 >= 15 次\n\n"
-    md_content += f"## 🥇 前 10 名最佳參數組合 (依勝率排序)\n\n"
-    md_content += f"| 排名 | 勝率 | 總交易數 | 獲利 / 虧損 | 獲利因子 | 淨損益 (點) | 參數設定 (ORB分 / 緩衝點 / 動能門檻 / 量比 / 停損模式) |\n"
-    md_content += f"|:---:|:---:|:---:|:---:|:---:|:---:|:---|\n"
-    
-    top10 = filtered_results[:10]
-    for idx, item in enumerate(top10):
+    md_content += f"* **排序目標**：{sort_by} (最低交易次數 >= {min_trades})\n\n"
+    md_content += f"## 🥇 前 10 名最佳參數組合\n\n"
+    md_content += f"| 排名 | Calmar | 勝率 | 總交易數 | 獲利因子 | 淨損益 (NT$) | MDD% | 參數設定 (ORB分 / RR / 動能 / 量比 / VWAP / 停損) |\n"
+    md_content += f"|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---|\n"
+
+    for idx, item in enumerate(filtered_results[:10]):
         p = item['params']
         s = item['summary']
         win_rate_pct = f"{s['winRate'] * 100:.2f}%"
-        net_pnl_str = f"+{s['netPnL']}" if s['netPnL'] > 0 else f"{s['netPnL']}"
-        md_content += f"| {idx + 1} | **{win_rate_pct}** | {s['totalTrades']} | {s['winTrades']} / {s['lossTrades']} | {s['profitFactor']:.2f} | {net_pnl_str} | `ORB: {p['ORB_PROBE_MINUTES']}m` \\| `Buffer: {p['ORB_BREAKOUT_TICKS']}` \\| `Mom: {p['MOMENTUM_THRESHOLD']}` \\| `Vol: {p['VOL_SPIKE_RATIO']}x` \\| `SL: {p['SL_MODE']}` |\n"
-        
+        net_str = f"+{s['netProfit']:,.0f}" if s['netProfit'] > 0 else f"{s['netProfit']:,.0f}"
+        md_content += (
+            f"| {idx + 1} | **{s['calmarRatio']:.2f}** | {win_rate_pct} | {s['totalTrades']} | {s['profitFactor']:.2f} | "
+            f"{net_str} | {s['maxDrawdown']:.2f}% | `ORB: {p['orb_probe_minutes']}m` \\| `RR: {p['rr_ratio']}` \\| "
+            f"`Mom: {p['momentum_threshold']}` \\| `Vol: {p['vol_spike_ratio']}x` \\| `VWAP: {p['enable_vwap']}` \\| `SL: {p['sl_mode']}` |\n"
+        )
+
     with open(md_path, 'w', encoding='utf-8') as f:
         f.write(md_content)
-        
+
     print(f"\n[ORB優化] 報告已成功輸出：")
     print(f"1. 摘要 Markdown 報告: {md_path}")
     print(f"2. 完整明細 JSON 檔: {json_path}")
-    
+
     return filtered_results, json_path, md_path
 
 
@@ -2243,49 +3003,113 @@ def load_real_data(code='TXFR1', start_date=None, end_date=None):
     
     return df_1k, df_5k
 
-def run_parameter_optimization(df_merged, contract_type='MTX', start_capital=1000000.0, risk_pct=0.01, session_filter='both'):
-    """ 對獨角獸策略進行 RR (賺賠比) 與 Min SL (最小止損) 參數優化 """
-    print(f"\n[優化中] 正在對 {contract_type} 的台指獨角獸策略進行二維參數掃描...")
+def run_parameter_optimization(
+    df_merged,
+    contract_type='MTX',
+    start_capital=1000000.0,
+    risk_pct=0.01,
+    session_filter='both',
+    strategy_name='unicorn_model',
+    rr_list=None,
+    min_sl_list=None,
+    tp_mode_list=None,
+    entry_mode_list=None,
+    limit_wait_bars=15,
+    max_lots=2,
+    force_min_lot=True,
+    slippage_ticks=0.0,
+    close_at_session_end=True,
+    sort_by='calmar',
+    min_trades=3,
+    max_combinations=240,
+):
+    """對 SMC 策略（獨角獸 / 銀色子彈）進行自訂網格參數掃描與多目標排序。"""
+    if strategy_name not in ('unicorn_model', 'silver_bullet'):
+        raise ValueError(f"Unsupported SMC optimization strategy: {strategy_name}")
+
+    rr_range = [round(float(x), 1) for x in rr_list] if rr_list else [1.5, 2.0, 2.5, 3.0, 3.5]
+    min_sl_range = [int(x) for x in min_sl_list] if min_sl_list else [15, 20, 25, 30, 35]
+    tp_modes = list(tp_mode_list) if tp_mode_list else ['rr']
+    entry_modes = list(entry_mode_list) if entry_mode_list else ['limit_pullback']
+
+    total_combos = len(rr_range) * len(min_sl_range) * len(tp_modes) * len(entry_modes)
+    if total_combos == 0:
+        raise ValueError("網格參數不可為空，請至少各選一項。")
+    if total_combos > max_combinations:
+        raise ValueError(f"參數組合數量 ({total_combos}) 超過上限 ({max_combinations})，請精簡勾選項目。")
+
+    print(f"\n[優化中] 正在對 {contract_type} 的 {strategy_name} 執行 {total_combos} 組參數掃描...")
     simulator = SMCBacktestSimulator(df_merged, start_capital=start_capital, contract_type=contract_type)
     simulator.risk_pct = risk_pct
-    
-    best_ratio = -99999.0
-    best_rr = 2.0
-    best_min_sl = 20.0
-    best_metrics = None
-    
-    rr_range = np.arange(1.2, 3.6, 0.2)
-    min_sl_range = np.arange(15, 41, 5)
-    
+
     opt_results = []
-    
-    for rr in rr_range:
-        for msl in min_sl_range:
-            metrics, _, _ = simulator.run_strategy('unicorn_model', rr_ratio=rr, min_sl=msl, session_filter=session_filter)
-            net_profit = metrics['net_profit']
-            mdd = metrics['max_drawdown']
-            
-            ratio = net_profit / mdd if mdd > 0 else net_profit
-            
-            opt_results.append({
-                'rr': round(rr, 1),
-                'min_sl': int(msl),
-                'profit': net_profit,
-                'mdd': mdd,
-                'win_rate': metrics['win_rate'],
-                'trades': metrics['total_trades'],
-                'ratio': ratio
-            })
-            
-            if ratio > best_ratio:
-                best_ratio = ratio
-                best_rr = rr
-                best_min_sl = msl
-                best_metrics = metrics
-                
-    print(f"-> 最佳參數組合: RR={best_rr:.1f} | Min SL={best_min_sl} 點")
-    print(f"   優化後淨利: NT$ {best_metrics['net_profit']:,} (收益 {best_metrics['total_return']:+.2f}%) | MDD: {best_metrics['max_drawdown']}%")
-    return round(best_rr, 1), int(best_min_sl), best_metrics, opt_results
+    for em in entry_modes:
+        for tpm in tp_modes:
+            for rr in rr_range:
+                for msl in min_sl_range:
+                    metrics, _, _ = simulator.run_strategy(
+                        strategy_name,
+                        rr_ratio=rr,
+                        min_sl=msl,
+                        session_filter=session_filter,
+                        tp_mode=tpm,
+                        entry_mode=em,
+                        limit_wait_bars=limit_wait_bars,
+                        max_lots=max_lots,
+                        force_min_lot=force_min_lot,
+                        slippage_ticks=slippage_ticks,
+                        close_at_session_end=close_at_session_end,
+                    )
+                    net_profit = metrics['net_profit']
+                    mdd = metrics['max_drawdown']
+                    calmar = metrics['calmar_ratio']
+                    ratio = round(net_profit / mdd, 2) if mdd > 0 else net_profit
+
+                    opt_results.append({
+                        'strategy': strategy_name,
+                        'rr': rr,
+                        'min_sl': msl,
+                        'tp_mode': tpm,
+                        'entry_mode': em,
+                        'profit': net_profit,
+                        'total_return': metrics['total_return'],
+                        'mdd': mdd,
+                        'calmar': calmar,
+                        'profit_factor': metrics['profit_factor'],
+                        'win_rate': metrics['win_rate'],
+                        'trades': metrics['total_trades'],
+                        'expectancy': metrics['expectancy'],
+                        'fill_rate': metrics['order_stats']['fill_rate'],
+                        'ratio': ratio,
+                        '_metrics': metrics,
+                    })
+
+    eligible = [r for r in opt_results if r['trades'] >= int(min_trades)]
+    ineligible = [r for r in opt_results if r['trades'] < int(min_trades)]
+
+    sort_key_map = {
+        'calmar': lambda x: (-x['calmar'], -x['profit_factor'], -x['profit']),
+        'net_profit': lambda x: (-x['profit'], -x['calmar'], -x['profit_factor']),
+        'profit_factor': lambda x: (-x['profit_factor'], -x['calmar'], -x['profit']),
+        'win_rate': lambda x: (-x['win_rate'], -x['profit_factor'], -x['profit']),
+    }
+    sorter = sort_key_map.get(sort_by, sort_key_map['calmar'])
+    eligible.sort(key=sorter)
+    ineligible.sort(key=sorter)
+    sorted_results = eligible + ineligible
+
+    best_item = sorted_results[0]
+    best_rr = best_item['rr']
+    best_min_sl = best_item['min_sl']
+    best_metrics = best_item['_metrics']
+
+    # 移除內部暫存欄位
+    for r in sorted_results:
+        r.pop('_metrics', None)
+
+    print(f"-> 最佳參數組合 ({strategy_name}): RR={best_rr:.1f} | Min SL={best_min_sl} 點 | Entry={best_item['entry_mode']} | TP={best_item['tp_mode']}")
+    print(f"   優化後淨利: NT$ {best_metrics['net_profit']:,} (收益 {best_metrics['total_return']:+.2f}%) | MDD: {best_metrics['max_drawdown']}% | Calmar: {best_metrics['calmar_ratio']}")
+    return round(best_rr, 1), int(best_min_sl), best_metrics, sorted_results
 
 # ==============================================================================
 # 7. 主程序入口 - 執行真實數據對齊、參數優化與回測報告導出
@@ -2384,166 +3208,488 @@ def main():
     print("  真實數據對齊、參數優化與回測任務順利完成！")
     print("==========================================================")
 
-def calculate_realtime_orb_status(df_1k, orb_probe_minutes=15, orb_breakout_ticks=5, momentum_threshold=0.0003, vol_spike_ratio=1.2, session_filter='both', orb_atr_period=14, orb_atr_multiplier=0.0, filter_config=None):
-    """
-    根據當前的 1K 歷史與實時數據 DataFrame，計算並回傳當下最後一根 K 棒的 ORB 狀態與過濾管道檢測結果。
-    """
-    if df_1k.empty:
-        return {
-            "is_established": False,
-            "countdown_seconds": 0,
-            "high_line": 0.0,
-            "low_line": 0.0,
-            "breakout_status": 0,
-            "vol_avg_5": 0.0,
-            "filter_reasons": [],
-            "filter_details": {}
-        }
-        
-    df = df_1k.copy().sort_values('datetime').reset_index(drop=True)
-    
-    # 計算 Volume MA 20
-    df['vol_ma_20'] = df['volume'].rolling(window=20, min_periods=1).mean()
+def _resolve_filter_config(
+    filter_config=None,
+    vol_spike_ratio=1.5,
+    momentum_threshold=0.0005,
+) -> FilterConfig:
+    if isinstance(filter_config, FilterConfig):
+        return filter_config
+    if isinstance(filter_config, dict):
+        valid_fields = set(FilterConfig.__dataclass_fields__.keys())
+        kwargs = {k: v for k, v in filter_config.items() if k in valid_fields}
+        return FilterConfig(**kwargs)
+    return FilterConfig(
+        vol_spike_ratio=float(vol_spike_ratio),
+        mom_day_pct=float(momentum_threshold),
+        mom_night_pct=float(momentum_threshold) if float(momentum_threshold) != 0.0005 else 0.0003,
+        enable_price_action=False,
+        enable_range_structure=False,
+    )
 
-    # 計算 ATR
-    if len(df) > 1:
-        df['prev_close'] = df['close'].shift(1)
-        df['tr1'] = df['high'] - df['low']
-        df['tr2'] = (df['high'] - df['prev_close']).abs()
-        df['tr3'] = (df['low'] - df['prev_close']).abs()
-        df['tr'] = df[['tr1', 'tr2', 'tr3']].max(axis=1)
-        df['atr'] = df['tr'].rolling(window=orb_atr_period, min_periods=1).mean()
+
+def _build_realtime_filter_checks(pipeline_cfg: FilterConfig, filter_res=None, context=None) -> dict:
+    """組合 6 大濾網即時診斷狀態，供前端 HUD 與進場彈窗顯示。"""
+    reasons_by_prefix = {}
+    details = {}
+    if filter_res is not None:
+        details = filter_res.details or {}
+        for r in (filter_res.reasons or []):
+            prefix = str(r).split(":", 1)[0].strip()
+            reasons_by_prefix[prefix] = str(r)
+
+    ctx = context or {}
+    orb_h = float(ctx.get("orb_high", 0.0) or 0.0)
+    orb_l = float(ctx.get("orb_low", 0.0) or 0.0)
+    orb_rng = max(orb_h - orb_l, 0.0)
+    atr_v = float(ctx.get("atr", 0.0) or 0.0)
+    vol_ma = float(ctx.get("vol_ma", 0.0) or 0.0)
+    cur_vol = float(ctx.get("current_volume", 0.0) or 0.0)
+    vol_ratio = (cur_vol / vol_ma) if vol_ma > 0 else None
+
+    def _entry(key, label, enabled, prefix, detail_key, summary):
+        if not enabled:
+            return {"enabled": False, "status": "DISABLED", "passed": True, "label": label, "summary": "關閉", "reason": None}
+        if filter_res is None:
+            return {"enabled": True, "status": "MONITORING", "passed": True, "label": label, "summary": summary, "reason": None}
+        if prefix in reasons_by_prefix:
+            return {"enabled": True, "status": "REJECTED", "passed": False, "label": label, "summary": summary, "reason": reasons_by_prefix[prefix]}
+        d = details.get(detail_key, {})
+        if isinstance(d, dict) and str(d.get("status", "")).startswith("skipped"):
+            return {"enabled": True, "status": "SKIPPED", "passed": True, "label": label, "summary": summary, "reason": None}
+        return {"enabled": True, "status": "PASSED", "passed": True, "label": label, "summary": summary, "reason": None}
+
+    mom_d = details.get("MomentumFilter", {})
+    if "mom_pct" in mom_d:
+        mom_str = f"{float(mom_d['mom_pct']) * 100.0:.3f}%"
     else:
-        df['atr'] = 0.0
-    last_row = df.iloc[-1]
-    t_last = last_row['datetime']
-    sess_type = last_row['session']
-    
-    def get_session_start_time(dt, session_type):
-        if session_type == 'day':
-            return datetime.combine(dt.date(), datetime.strptime("08:45", "%H:%M").time())
-        else:
-            if dt.hour < 5:
-                base_date = dt.date() - timedelta(days=1)
-            else:
-                base_date = dt.date()
-            return datetime.combine(base_date, datetime.strptime("15:00", "%H:%M").time())
-            
-    sess_start = get_session_start_time(t_last, sess_type)
-    probe_end = sess_start + timedelta(minutes=orb_probe_minutes)
-    
-    df_current_session = df[df['datetime'] >= sess_start].copy()
-    
-    if df_current_session.empty:
-        return {
-            "is_established": False,
-            "countdown_seconds": orb_probe_minutes * 60,
-            "high_line": 0.0,
-            "low_line": 0.0,
-            "breakout_status": 0,
-            "vol_avg_5": 0.0,
-            "filter_reasons": [],
-            "filter_details": {}
-        }
+        bo = float(ctx.get("bar_open", 0.0) or 0.0)
+        bc = float(ctx.get("bar_close", 0.0) or 0.0)
+        mom_str = f"{((bc - bo) / bo * 100.0):.3f}%" if bo > 0 else "--"
 
-    # 計算當前 Session 的 VWAP (Typical Price Volume Weighted Average Price)
-    tp = (df_current_session['high'] + df_current_session['low'] + df_current_session['close']) / 3.0
-    cum_tp_v = (tp * df_current_session['volume']).cumsum()
-    cum_v = df_current_session['volume'].cumsum()
-    df_current_session['vwap'] = cum_tp_v / cum_v.replace(0, 1.0)
-        
-    df_probe = df_current_session[df_current_session['datetime'] <= probe_end]
-    
+    vwap_v = float(ctx.get("vwap", 0.0) or 0.0)
+    px_v = float(ctx.get("current_price", ctx.get("bar_close", 0.0)) or 0.0)
+    vwap_str = f"{px_v:.0f} vs {vwap_v:.0f}" if vwap_v > 0 else "--"
+
+    over_d = details.get("OverExtensionFilter", {})
+    over_str = f"延 {over_d['distance']:.1f} / ATR {atr_v:.1f}" if "distance" in over_d else f"ATR {atr_v:.1f}"
+
+    pa_d = details.get("PriceActionFilter", {})
+    pa_str = f"實體 {pa_d['body_ratio']:.2f}" if "body_ratio" in pa_d else f"≥{pipeline_cfg.min_body_ratio:.2f}"
+
+    rng_ratio = (orb_rng / atr_v) if (atr_v > 0 and orb_rng > 0) else None
+    rng_str = f"{rng_ratio:.2f}x ATR" if rng_ratio is not None else "--"
+
+    return {
+        "volume_spike": _entry(
+            "volume_spike",
+            "1.量比",
+            bool(pipeline_cfg.enable_volume_spike),
+            "VolumeSpike",
+            "VolumeSpikeFilter",
+            f"{vol_ratio:.2f}x/{pipeline_cfg.vol_spike_ratio:.1f}x" if vol_ratio is not None else "--",
+        ),
+        "momentum": _entry(
+            "momentum",
+            "2.動能",
+            bool(pipeline_cfg.enable_momentum),
+            "Momentum",
+            "MomentumFilter",
+            mom_str,
+        ),
+        "vwap": _entry(
+            "vwap",
+            "3.VWAP",
+            bool(pipeline_cfg.enable_vwap),
+            "VWAP",
+            "VWAPFilter",
+            vwap_str,
+        ),
+        "over_extension": _entry(
+            "over_extension",
+            "4.延伸",
+            bool(pipeline_cfg.enable_over_extension),
+            "OverExtension",
+            "OverExtensionFilter",
+            over_str,
+        ),
+        "price_action": _entry(
+            "price_action",
+            "5.PA",
+            bool(pipeline_cfg.enable_price_action),
+            "PriceAction",
+            "PriceActionFilter",
+            pa_str,
+        ),
+        "range_structure": _entry(
+            "range_structure",
+            "6.結構",
+            bool(pipeline_cfg.enable_range_structure),
+            "RangeStructure",
+            "OpeningRangeStructureFilter",
+            rng_str,
+        ),
+    }
+
+
+def get_historical_vwap_series(df_1k) -> list:
+    """計算歷史 1K 盤別重置 VWAP 序列，供前端 1K 圖表疊加顯示。"""
+    if df_1k is None or len(df_1k) == 0:
+        return []
+    prep = ORBBacktestSimulator.prepare_arrays(df_1k)
+    if prep['df_len'] == 0:
+        return []
+    out = []
+    for dt, v in zip(prep['datetimes'], prep['vwaps']):
+        out.append({
+            "time": pd.Timestamp(dt).strftime("%Y-%m-%d %H:%M:%S"),
+            "value": round(float(v), 2),
+        })
+    return out
+
+
+def calculate_realtime_orb_status(
+    df_1k,
+    orb_probe_minutes=15,
+    orb_breakout_ticks=5,
+    momentum_threshold=0.0003,
+    vol_spike_ratio=1.2,
+    session_filter='both',
+    orb_atr_period=14,
+    orb_atr_multiplier=1.5,
+    filter_config=None,
+    rr_ratio=3.0,
+    sl_mode='atr_dynamic',
+    min_sl_points=20.0,
+    fixed_sl_points=30.0,
+    contract_type='MTX',
+    start_capital=1_000_000.0,
+    risk_pct=0.01,
+    max_lots=2,
+    force_min_lot=True,
+    slippage_ticks=0.0,
+    retry_after_filter_reject=True,
+    is_forming_last_bar=False,
+):
+    """
+    根據當前的 1K 歷史與實時數據 DataFrame，計算當下 ORB 狀態、6 大濾網管道檢測、
+    4 種停損/口數風控計畫，與盤別重置 VWAP (完全對齊 ORBBacktestSimulator)。
+    """
+    empty_res = {
+        "is_established": False,
+        "countdown_seconds": 0,
+        "high_line": 0.0,
+        "low_line": 0.0,
+        "orb_high": 0.0,
+        "orb_low": 0.0,
+        "orb_range": 0.0,
+        "breakout_status": 0,
+        "vol_avg_5": 0.0,
+        "filter_reasons": [],
+        "filter_details": {},
+        "session_key": "",
+        "session_type": "day",
+        "session_allowed": True,
+        "session_locked": False,
+        "reject_count": 0,
+        "current_vwap": 0.0,
+        "current_atr": 0.0,
+        "current_vol_ratio": 0.0,
+        "current_mom_pct": 0.0,
+        "orb_range_atr_ratio": 0.0,
+        "confirmed_signal": None,
+        "rejected_event": None,
+        "pre_alert": None,
+        "session_markers": [],
+        "live_diagnostics": {"filter_checks": {}},
+    }
+    if df_1k is None or len(df_1k) == 0:
+        return empty_res
+
+    pipeline_cfg = _resolve_filter_config(
+        filter_config=filter_config,
+        vol_spike_ratio=vol_spike_ratio,
+        momentum_threshold=momentum_threshold,
+    )
+    pipeline = ORBFilterPipeline(pipeline_cfg)
+    vol_ma_period = max(1, int(getattr(pipeline_cfg, 'vol_ma_period', 20)))
+    atr_period = max(1, int(orb_atr_period))
+
+    prep = ORBBacktestSimulator.prepare_arrays(
+        df_1k, orb_atr_period=atr_period, vol_ma_period=vol_ma_period
+    )
+    df_len = prep['df_len']
+    if df_len == 0:
+        return empty_res
+
+    datetimes = prep['datetimes']
+    opens = prep['opens']
+    highs = prep['highs']
+    lows = prep['lows']
+    closes = prep['closes']
+    volumes = prep['volumes']
+    sessions = prep['sessions']
+    sess_starts = prep['sess_starts']
+    atrs = prep['atrs']
+    vol_mas = prep['vol_mas']
+    vwaps = prep['vwaps']
+
+    last_idx = df_len - 1
+    t_last = datetimes[last_idx]
+    cur_sess_start = sess_starts[last_idx]
+    cur_sess_type = str(sessions[last_idx]).lower()
+    probe_end = cur_sess_start + timedelta(minutes=int(orb_probe_minutes))
+    session_key = str(cur_sess_start)
+    session_allowed = (session_filter == 'both') or (cur_sess_type == str(session_filter).lower())
+
+    sess_indices = [idx for idx in range(df_len) if sess_starts[idx] == cur_sess_start]
+    if not sess_indices:
+        return empty_res
+
+    probe_indices = [idx for idx in sess_indices if datetimes[idx] <= probe_end]
     is_established = t_last > probe_end
-    
+
     if not is_established:
-        elapsed = (t_last - sess_start).total_seconds()
-        countdown_seconds = max(0, int(orb_probe_minutes * 60 - elapsed))
+        elapsed = (t_last - cur_sess_start).total_seconds()
+        countdown_seconds = max(0, int(int(orb_probe_minutes) * 60 - elapsed))
     else:
         countdown_seconds = 0
-        
-    if df_probe.empty:
+
+    if probe_indices:
+        high_val = float(max(highs[idx] for idx in probe_indices))
+        low_val = float(min(lows[idx] for idx in probe_indices))
+    else:
         high_val = 0.0
         low_val = 0.0
+
+    orb_range = max(high_val - low_val, 0.0) if high_val > 0 and low_val > 0 else 0.0
+    high_line = high_val + float(orb_breakout_ticks) if high_val > 0 else 0.0
+    low_line = low_val - float(orb_breakout_ticks) if low_val > 0 else 0.0
+
+    mon_indices = [idx for idx in sess_indices if datetimes[idx] > probe_end]
+    if is_forming_last_bar and len(mon_indices) >= 1:
+        closed_mon_indices = mon_indices[:-1]
+        forming_idx = mon_indices[-1]
     else:
-        high_val = df_probe['high'].max()
-        low_val = df_probe['low'].min()
-        
-    high_line = high_val + orb_breakout_ticks if high_val > 0 else 0.0
-    low_line = low_val - orb_breakout_ticks if low_val > 0 else 0.0
-    
-    df_monitoring = df_current_session[df_current_session['datetime'] > probe_end].copy().reset_index(drop=True)
+        closed_mon_indices = mon_indices
+        forming_idx = None
+
     breakout_status = 0
     filter_reasons = []
     filter_details = {}
-    
-    if is_established and not df_monitoring.empty:
-        # 配置過濾器管道
-        pipeline_config = filter_config or FilterConfig(
-            vol_spike_ratio=vol_spike_ratio,
-            mom_day_pct=momentum_threshold if momentum_threshold != 0.0003 else 0.0005,
-            mom_night_pct=momentum_threshold if momentum_threshold != 0.0003 else 0.0003
-        )
-        pipeline = ORBFilterPipeline(pipeline_config)
+    session_locked = False
+    confirmed_signal = None
+    rejected_event = None
+    pre_alert = None
+    reject_count = 0
+    session_markers = []
+    latest_filter_checks = None
 
-        for idx in range(len(df_monitoring)):
-            row = df_monitoring.iloc[idx]
-            dt_row = row['datetime']
-            
-            main_idx_list = df[df['datetime'] == dt_row].index
-            if len(main_idx_list) > 0:
-                main_idx = main_idx_list[0]
-                vol_ma_val = df.loc[main_idx, 'vol_ma_20']
-                atr_val = df.loc[main_idx, 'atr']
-            else:
-                vol_ma_val = row['volume']
-                atr_val = 0.0
-                
-            vwap_val = row.get('vwap', 0.0)
+    slip = float(slippage_ticks or 0.0)
+    point_value = 200.0 if str(contract_type).upper() == 'TX' else 50.0
+    min_margin = 200_000.0 if str(contract_type).upper() == 'TX' else 50_000.0
+    max_lots_cap = int(max_lots or 0)
 
-            is_buy = row['close'] > high_val + orb_breakout_ticks
-            is_sell = row['close'] < low_val - orb_breakout_ticks
-            
-            if is_buy or is_sell:
-                direction = "LONG" if is_buy else "SHORT"
-                
-                filter_ctx = {
+    def _make_ctx(idx_val: int, direction: str) -> dict:
+        return {
+            "direction": direction,
+            "current_price": float(closes[idx_val]),
+            "current_volume": int(volumes[idx_val]),
+            "vol_ma": float(vol_mas[idx_val]),
+            "bar_open": float(opens[idx_val]),
+            "bar_close": float(closes[idx_val]),
+            "bar_high": float(highs[idx_val]),
+            "bar_low": float(lows[idx_val]),
+            "session": cur_sess_type,
+            "vwap": float(vwaps[idx_val]),
+            "orb_high": high_val,
+            "orb_low": low_val,
+            "atr": float(atrs[idx_val]),
+        }
+
+    # 依序掃描已收盤 1K 棒，完全對齊 ORBBacktestSimulator.run_strategy
+    if is_established and session_allowed and high_val > 0 and low_val > 0:
+        for idx in closed_mon_indices:
+            if session_locked:
+                break
+            c_cur = float(closes[idx])
+            is_buy = c_cur > high_line
+            is_sell = c_cur < low_line
+            if not (is_buy or is_sell):
+                continue
+
+            direction = "LONG" if is_buy else "SHORT"
+            dir_sign = 1 if is_buy else -1
+            side = "Long" if is_buy else "Short"
+            filter_ctx = _make_ctx(idx, direction)
+            filter_res = pipeline.filter(filter_ctx)
+            filter_details = filter_res.details
+            checks = _build_realtime_filter_checks(pipeline_cfg, filter_res, filter_ctx)
+            latest_filter_checks = checks
+            bar_time_str = pd.Timestamp(datetimes[idx]).strftime("%Y-%m-%d %H:%M:%S")
+            is_latest_closed = (idx == closed_mon_indices[-1]) and (not is_forming_last_bar or idx == last_idx - 1)
+
+            if filter_res.passed:
+                breakout_status = dir_sign
+                filter_reasons = []
+                filled_entry = c_cur + slip if dir_sign == 1 else c_cur - slip
+                sl_atr_val = float(atrs[idx - 1]) if idx > 0 else float(atrs[idx])
+                calc_sl, risk_points = _calc_orb_stop_loss(
+                    sl_mode=sl_mode,
+                    direction=dir_sign,
+                    entry_price=filled_entry,
+                    k_high=float(highs[idx]),
+                    k_low=float(lows[idx]),
+                    orb_range={"high": high_val, "low": low_val},
+                    atr_val=sl_atr_val,
+                    min_sl_points=float(min_sl_points),
+                    fixed_sl_points=float(fixed_sl_points),
+                    orb_atr_multiplier=float(orb_atr_multiplier),
+                    orb_breakout_ticks=float(orb_breakout_ticks),
+                )
+                calc_tp = (
+                    filled_entry + risk_points * float(rr_ratio)
+                    if dir_sign == 1
+                    else filled_entry - risk_points * float(rr_ratio)
+                )
+                lots_to_trade = (
+                    int((float(start_capital) * float(risk_pct)) / (risk_points * point_value))
+                    if risk_points > 0
+                    else 0
+                )
+                if lots_to_trade < 1 and force_min_lot and float(start_capital) >= min_margin:
+                    lots_to_trade = 1
+                if max_lots_cap > 0 and lots_to_trade > max_lots_cap:
+                    lots_to_trade = max_lots_cap
+
+                vol_ma_v = float(vol_mas[idx])
+                vol_r = round(float(volumes[idx]) / vol_ma_v, 2) if vol_ma_v > 0 else None
+                o_cur = float(opens[idx])
+                mom_p = ((c_cur - o_cur) / o_cur * dir_sign * 100.0) if o_cur > 0 else None
+
+                confirmed_signal = {
                     "direction": direction,
-                    "current_price": float(row['close']),
-                    "current_volume": int(row['volume']),
-                    "vol_ma": float(vol_ma_val),
-                    "bar_open": float(row['open']),
-                    "bar_close": float(row['close']),
-                    "session": str(sess_type).lower(),
-                    "vwap": float(vwap_val),
-                    "orb_high": float(high_val),
-                    "orb_low": float(low_val),
-                    "atr": float(atr_val)
+                    "side": side,
+                    "bar_time": bar_time_str,
+                    "session_key": session_key,
+                    "session_type": cur_sess_type,
+                    "raw_entry": round(c_cur, 2),
+                    "entry_price": round(filled_entry, 2),
+                    "sl": round(calc_sl, 2),
+                    "tp": round(calc_tp, 2),
+                    "risk_points": round(risk_points, 2),
+                    "sl_mode": sl_mode,
+                    "rr_ratio": float(rr_ratio),
+                    "lots": max(1, lots_to_trade),
+                    "risk_ntd": round(risk_points * point_value * max(1, lots_to_trade), 0),
+                    "contract_type": str(contract_type).upper(),
+                    "vwap": round(float(vwaps[idx]), 2),
+                    "atr": round(float(atrs[idx]), 2),
+                    "vol_ratio": vol_r,
+                    "mom_pct": round(mom_p, 4) if mom_p is not None else None,
+                    "filter_checks": checks,
+                    "is_latest_bar": bool(is_latest_closed),
                 }
-
-                filter_res = pipeline.filter(filter_ctx)
-                filter_details = filter_res.details
-                
-                if filter_res.passed:
-                    breakout_status = 1 if is_buy else -1
-                    filter_reasons = []
+                session_markers.append({
+                    "time_str": bar_time_str,
+                    "position": "belowBar" if is_buy else "aboveBar",
+                    "color": "#10b981" if is_buy else "#22d3ee",
+                    "shape": "arrowUp" if is_buy else "arrowDown",
+                    "text": f"★ ORB {'多' if is_buy else '空'}放行",
+                })
+                session_locked = True
+                break
+            else:
+                reject_count += 1
+                filter_reasons = list(filter_res.reasons)
+                rejected_event = {
+                    "direction": direction,
+                    "side": side,
+                    "bar_time": bar_time_str,
+                    "price": round(c_cur, 2),
+                    "reasons": list(filter_res.reasons),
+                    "filter_checks": checks,
+                    "locked_session": not bool(retry_after_filter_reject),
+                    "is_latest_bar": bool(is_latest_closed),
+                }
+                session_markers.append({
+                    "time_str": bar_time_str,
+                    "position": "aboveBar" if is_buy else "belowBar",
+                    "color": "#f43f5e",
+                    "shape": "circle",
+                    "text": "✕ 濾網攔截",
+                })
+                if not retry_after_filter_reject:
+                    session_locked = True
                     break
-                else:
-                    filter_reasons = filter_res.reasons
-                    
-    last_idx = df.index[-1]
-    prev_vols_last = df.loc[max(0, last_idx-5):last_idx-1, 'volume'].values
-    vol_avg_5 = float(np.mean(prev_vols_last)) if len(prev_vols_last) > 0 else float(last_row['volume'])
+
+    # 盤中成型 K 棒預警 (僅在實時 Tick / is_forming_last_bar=True 且尚未鎖倉時評估)
+    if forming_idx is not None and is_established and session_allowed and not session_locked and high_val > 0 and low_val > 0:
+        f_close = float(closes[forming_idx])
+        is_f_buy = f_close > high_line
+        is_f_sell = f_close < low_line
+        if is_f_buy or is_f_sell:
+            f_dir = "LONG" if is_f_buy else "SHORT"
+            f_ctx = _make_ctx(forming_idx, f_dir)
+            f_res = pipeline.filter(f_ctx)
+            f_checks = _build_realtime_filter_checks(pipeline_cfg, f_res, f_ctx)
+            latest_filter_checks = f_checks
+            pre_alert = {
+                "direction": f_dir,
+                "side": "Long" if is_f_buy else "Short",
+                "bar_time": pd.Timestamp(datetimes[forming_idx]).strftime("%Y-%m-%d %H:%M:%S"),
+                "price": round(f_close, 2),
+                "passed_preview": bool(f_res.passed),
+                "reasons": list(f_res.reasons),
+                "filter_checks": f_checks,
+            }
+
+    # 即時遙測快照
+    cur_vwap = float(vwaps[last_idx])
+    cur_atr = float(atrs[last_idx])
+    cur_vol_ma = float(vol_mas[last_idx])
+    cur_vol_ratio = (float(volumes[last_idx]) / cur_vol_ma) if cur_vol_ma > 0 else 0.0
+    cur_o = float(opens[last_idx])
+    cur_c = float(closes[last_idx])
+    cur_mom_pct = ((cur_c - cur_o) / cur_o * 100.0) if cur_o > 0 else 0.0
+    rng_atr_ratio = (orb_range / cur_atr) if (cur_atr > 0 and orb_range > 0) else 0.0
+
+    if latest_filter_checks is None:
+        passive_ctx = _make_ctx(last_idx, "LONG" if cur_c >= cur_vwap else "SHORT")
+        latest_filter_checks = _build_realtime_filter_checks(pipeline_cfg, None, passive_ctx)
+
+    prev_vols_last = volumes[max(0, last_idx - 5):last_idx]
+    vol_avg_5 = float(np.mean(prev_vols_last)) if len(prev_vols_last) > 0 else float(volumes[last_idx])
 
     return {
-        "is_established": is_established,
-        "countdown_seconds": countdown_seconds,
+        "is_established": bool(is_established),
+        "countdown_seconds": int(countdown_seconds),
         "high_line": float(high_line),
         "low_line": float(low_line),
-        "breakout_status": breakout_status,
+        "orb_high": float(high_val),
+        "orb_low": float(low_val),
+        "orb_range": round(float(orb_range), 2),
+        "breakout_status": int(breakout_status),
         "vol_avg_5": vol_avg_5,
         "filter_reasons": filter_reasons,
-        "filter_details": filter_details
+        "filter_details": filter_details,
+        "session_key": session_key,
+        "session_type": cur_sess_type,
+        "session_allowed": bool(session_allowed),
+        "session_locked": bool(session_locked),
+        "reject_count": int(reject_count),
+        "current_vwap": round(cur_vwap, 2),
+        "current_atr": round(cur_atr, 2),
+        "current_vol_ratio": round(cur_vol_ratio, 2),
+        "current_mom_pct": round(cur_mom_pct, 4),
+        "orb_range_atr_ratio": round(rng_atr_ratio, 2),
+        "confirmed_signal": confirmed_signal,
+        "rejected_event": rejected_event,
+        "pre_alert": pre_alert,
+        "session_markers": session_markers,
+        "live_diagnostics": {
+            "filter_checks": latest_filter_checks,
+        },
     }
 
 

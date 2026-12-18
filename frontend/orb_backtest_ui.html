@@ -1,0 +1,2220 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ORB 策略量化回測與參數優化平台 | Futures SMC Pro</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Roboto:wght@300;400;500;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <script src="/static/chart.js"></script>
+    <style>
+        :root {
+            --bg-color: #040208;
+            --glass-bg: rgba(20, 24, 34, 0.58);
+            --glass-card: rgba(12, 16, 26, 0.72);
+            --border-color: rgba(240, 246, 252, 0.09);
+            --border-strong: rgba(251, 191, 36, 0.28);
+            --text-color: #f0f6fc;
+            --text-muted: #8b949e;
+            --neon-gold: #fbbf24;
+            --neon-orange: #f59e0b;
+            --neon-cyan: #22d3ee;
+            --neon-purple: #c084fc;
+            --neon-pink: #f43f5e;
+            --success: #3fb950;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Roboto', sans-serif;
+        }
+
+        body {
+            background: radial-gradient(circle at 12% 10%, rgba(251, 191, 36, 0.08), transparent 36%),
+                        radial-gradient(circle at 88% 18%, rgba(34, 211, 238, 0.07), transparent 36%),
+                        linear-gradient(135deg, #040208 0%, #0d0c1d 55%, #040208 100%);
+            color: var(--text-color);
+            min-height: 100vh;
+            padding: 18px 22px 36px;
+        }
+
+        .page-shell {
+            width: 100%;
+            max-width: 1560px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .glass-panel {
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--border-color);
+            border-radius: 18px;
+            box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+        }
+
+        /* Header & Presets */
+        header {
+            padding: 16px 22px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 14px;
+        }
+
+        .header-title h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.55rem;
+            font-weight: 700;
+            background: linear-gradient(90deg, var(--neon-gold), var(--neon-cyan));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 0.6px;
+        }
+
+        .header-sub {
+            margin-top: 4px;
+            font-size: 0.84rem;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .header-sub code {
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--neon-gold);
+            background: rgba(251, 191, 36, 0.08);
+            padding: 2px 8px;
+            border-radius: 6px;
+            border: 1px solid rgba(251, 191, 36, 0.22);
+        }
+
+        .nav-group {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .nav-btn {
+            padding: 8px 13px;
+            border-radius: 10px;
+            font-size: 0.84rem;
+            font-weight: 500;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            border: 1px solid var(--border-color);
+            color: var(--text-color);
+            background: rgba(255, 255, 255, 0.03);
+            transition: all 0.2s;
+        }
+
+        .nav-btn:hover {
+            transform: translateY(-1px);
+            background: rgba(255, 255, 255, 0.08);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .nav-btn.purple {
+            color: var(--neon-purple);
+            border-color: rgba(192, 132, 252, 0.28);
+            background: rgba(192, 132, 252, 0.07);
+        }
+
+        .nav-btn.gold {
+            color: var(--neon-gold);
+            border-color: rgba(251, 191, 36, 0.28);
+            background: rgba(251, 191, 36, 0.07);
+        }
+
+        .preset-bar {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            padding-top: 10px;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .preset-label {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-right: 4px;
+        }
+
+        .preset-btn {
+            background: rgba(251, 191, 36, 0.08);
+            border: 1px solid rgba(251, 191, 36, 0.25);
+            color: #fde68a;
+            padding: 6px 13px;
+            border-radius: 999px;
+            font-size: 0.82rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.18s;
+        }
+
+        .preset-btn:hover {
+            background: rgba(251, 191, 36, 0.18);
+            border-color: var(--neon-gold);
+            transform: translateY(-1px);
+        }
+
+        .preset-btn.active {
+            background: linear-gradient(135deg, var(--neon-gold), var(--neon-orange));
+            color: #080602;
+            font-weight: 700;
+            border-color: transparent;
+        }
+
+        /* Main 2-Column Workspace */
+        .workbench {
+            display: grid;
+            grid-template-columns: 350px 1fr;
+            gap: 16px;
+            align-items: start;
+        }
+
+        @media (max-width: 1120px) {
+            .workbench {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Sidebar Form */
+        .sidebar {
+            padding: 16px;
+            position: sticky;
+            top: 14px;
+            max-height: calc(100vh - 28px);
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        @media (max-width: 1120px) {
+            .sidebar {
+                position: static;
+                max-height: none;
+            }
+        }
+
+        .sidebar::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .sidebar::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.14);
+            border-radius: 4px;
+        }
+
+        .section-box {
+            background: var(--glass-card);
+            border: 1px solid var(--border-color);
+            border-radius: 13px;
+            padding: 12px 13px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .section-title {
+            font-size: 0.86rem;
+            font-weight: 700;
+            color: var(--neon-gold);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .form-grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .field label {
+            font-size: 0.74rem;
+            color: var(--text-muted);
+        }
+
+        input[type="date"], input[type="number"], input[type="text"], select {
+            width: 100%;
+            background: rgba(6, 9, 17, 0.9);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: var(--text-color);
+            border-radius: 8px;
+            padding: 7px 9px;
+            font-size: 0.82rem;
+            font-family: 'JetBrains Mono', monospace;
+            outline: none;
+            transition: border-color 0.18s;
+        }
+
+        input:focus, select:focus {
+            border-color: var(--neon-gold);
+        }
+
+        input[type="date"]::-webkit-calendar-picker-indicator {
+            filter: invert(0.8);
+            cursor: pointer;
+        }
+
+        .quick-date-row {
+            display: flex;
+            gap: 5px;
+            flex-wrap: wrap;
+        }
+
+        .mini-chip {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-color);
+            color: var(--text-muted);
+            padding: 4px 8px;
+            border-radius: 6px;
+            font-size: 0.73rem;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .mini-chip:hover {
+            border-color: var(--neon-gold);
+            color: var(--neon-gold);
+        }
+
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 0.8rem;
+        }
+
+        .toggle-row label {
+            cursor: pointer;
+            color: var(--text-color);
+        }
+
+        input[type="checkbox"] {
+            width: 16px;
+            height: 16px;
+            accent-color: var(--neon-gold);
+            cursor: pointer;
+        }
+
+        .filter-subcard {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            border-radius: 9px;
+            padding: 8px 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .primary-cta {
+            width: 100%;
+            background: linear-gradient(135deg, var(--neon-gold), var(--neon-orange));
+            color: #090602;
+            font-weight: 700;
+            font-size: 0.95rem;
+            padding: 11px 16px;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            box-shadow: 0 6px 20px rgba(251, 191, 36, 0.3);
+            transition: all 0.2s;
+        }
+
+        .primary-cta:hover:not(:disabled) {
+            transform: translateY(-1px);
+            box-shadow: 0 8px 26px rgba(251, 191, 36, 0.45);
+        }
+
+        .primary-cta:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        /* Right Main Content */
+        .main-content {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            min-width: 0;
+        }
+
+        .error-banner {
+            display: none;
+            padding: 11px 16px;
+            border-radius: 12px;
+            background: rgba(244, 63, 94, 0.14);
+            border: 1px solid rgba(244, 63, 94, 0.4);
+            color: #fda4af;
+            font-size: 0.88rem;
+        }
+
+        .error-banner.show {
+            display: block;
+        }
+
+        /* KPI Strip */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(150px, 1fr));
+            gap: 11px;
+        }
+
+        @media (max-width: 780px) {
+            .kpi-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        .kpi-card {
+            background: var(--glass-card);
+            border: 1px solid var(--border-color);
+            border-radius: 13px;
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .kpi-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        .kpi-val {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.24rem;
+            font-weight: 700;
+        }
+
+        .kpi-sub {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.74rem;
+            color: var(--text-muted);
+        }
+
+        .pos { color: var(--neon-cyan) !important; }
+        .neg { color: var(--neon-pink) !important; }
+        .gold { color: var(--neon-gold) !important; }
+
+        /* Workspace Tabs */
+        .workspace-panel {
+            padding: 16px 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .ws-tabs {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 12px;
+        }
+
+        .ws-tab {
+            padding: 8px 16px;
+            border-radius: 10px;
+            border: 1px solid transparent;
+            background: rgba(255, 255, 255, 0.03);
+            color: var(--text-muted);
+            font-size: 0.88rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.18s;
+        }
+
+        .ws-tab:hover {
+            color: var(--text-color);
+            background: rgba(255, 255, 255, 0.06);
+        }
+
+        .ws-tab.active {
+            color: var(--neon-gold);
+            background: rgba(251, 191, 36, 0.12);
+            border-color: rgba(251, 191, 36, 0.35);
+        }
+
+        .ws-pane {
+            display: none;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .ws-pane.active {
+            display: flex;
+        }
+
+        /* Charts & Diagnostics */
+        .chart-card {
+            background: rgba(6, 9, 17, 0.72);
+            border: 1px solid var(--border-color);
+            border-radius: 13px;
+            padding: 14px 16px;
+        }
+
+        .chart-card h3 {
+            font-size: 0.9rem;
+            color: var(--text-color);
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .dual-chart-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .equity-box {
+            height: 290px;
+            position: relative;
+        }
+
+        .dd-box {
+            height: 150px;
+            position: relative;
+        }
+
+        .filter-diag-grid {
+            display: grid;
+            grid-template-columns: 280px 1fr;
+            gap: 14px;
+            align-items: stretch;
+        }
+
+        @media (max-width: 900px) {
+            .filter-diag-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .diag-summary {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .diag-stat {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 10px;
+        }
+
+        .diag-stat-lbl {
+            font-size: 0.74rem;
+            color: var(--text-muted);
+        }
+
+        .diag-stat-val {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.15rem;
+            font-weight: 700;
+            margin-top: 4px;
+        }
+
+        /* Breakdown Tab */
+        .sub-tabs {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .sub-tab {
+            padding: 6px 13px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            background: rgba(255, 255, 255, 0.03);
+            color: var(--text-muted);
+            font-size: 0.82rem;
+            cursor: pointer;
+        }
+
+        .sub-tab.active {
+            color: var(--neon-cyan);
+            border-color: rgba(34, 211, 238, 0.45);
+            background: rgba(34, 211, 238, 0.1);
+            font-weight: 600;
+        }
+
+        .compare-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 12px;
+        }
+
+        .compare-card {
+            background: rgba(6, 9, 17, 0.75);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .compare-card h4 {
+            font-size: 0.94rem;
+            color: var(--neon-gold);
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 6px;
+        }
+
+        .kv-line {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.83rem;
+        }
+
+        .kv-line span:last-child {
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 600;
+        }
+
+        /* Tables */
+        .table-scroll {
+            overflow-x: auto;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            background: rgba(6, 9, 17, 0.75);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.83rem;
+        }
+
+        thead th {
+            background: rgba(16, 21, 35, 0.96);
+            color: var(--text-muted);
+            font-weight: 600;
+            padding: 10px 11px;
+            text-align: right;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+            white-space: nowrap;
+        }
+
+        thead th.left, tbody td.left {
+            text-align: left;
+        }
+
+        thead th.sortable {
+            cursor: pointer;
+            user-select: none;
+        }
+
+        thead th.sortable:hover, thead th.sort-active {
+            color: var(--neon-gold);
+        }
+
+        tbody tr {
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            transition: background 0.14s;
+        }
+
+        tbody tr.clickable {
+            cursor: pointer;
+        }
+
+        tbody tr.clickable:hover {
+            background: rgba(251, 191, 36, 0.08);
+        }
+
+        tbody td {
+            padding: 8px 11px;
+            text-align: right;
+            font-family: 'JetBrains Mono', monospace;
+            white-space: nowrap;
+        }
+
+        /* Optimizer Grid Builder */
+        .opt-grid-box {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 12px;
+        }
+
+        .opt-dim-card {
+            background: rgba(6, 9, 17, 0.75);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 11px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .opt-dim-title {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--neon-cyan);
+        }
+
+        .opt-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .opt-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 9px;
+            border-radius: 7px;
+            border: 1px solid var(--border-color);
+            background: rgba(255, 255, 255, 0.03);
+            font-size: 0.77rem;
+            font-family: 'JetBrains Mono', monospace;
+            cursor: pointer;
+            user-select: none;
+            color: var(--text-muted);
+        }
+
+        .opt-chip.checked {
+            background: rgba(34, 211, 238, 0.14);
+            border-color: rgba(34, 211, 238, 0.5);
+            color: #fff;
+            font-weight: 600;
+        }
+
+        .opt-toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            background: rgba(6, 9, 17, 0.65);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 12px 14px;
+        }
+
+        .apply-btn {
+            background: rgba(251, 191, 36, 0.14);
+            border: 1px solid rgba(251, 191, 36, 0.45);
+            color: var(--neon-gold);
+            padding: 4px 10px;
+            border-radius: 7px;
+            font-size: 0.76rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .apply-btn:hover {
+            background: var(--neon-gold);
+            color: #080602;
+        }
+
+        .trades-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .trades-filters {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .trades-filters select, .trades-filters input {
+            width: auto;
+            min-width: 125px;
+        }
+
+        .pagination-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            font-size: 0.82rem;
+            color: var(--text-muted);
+        }
+
+        .page-btn {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-color);
+            color: var(--text-color);
+            padding: 5px 11px;
+            border-radius: 7px;
+            font-size: 0.78rem;
+            cursor: pointer;
+        }
+
+        .page-btn:disabled {
+            opacity: 0.35;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body>
+    <div class="page-shell">
+        <!-- Header -->
+        <header class="glass-panel">
+            <div class="header-top">
+                <div class="header-title">
+                    <h1>🎯 ORB 策略量化回測與參數優化平台</h1>
+                    <div class="header-sub">
+                        <span>標的：<code>TXFR1</code></span>
+                        <span>資料庫 1K 區間：<code id="db-range-badge">載入中...</code></span>
+                        <span>盤別重置 VWAP 與 6 大濾網全接通</span>
+                    </div>
+                </div>
+                <div class="nav-group">
+                    <a href="/" class="nav-btn">← 返回主控台</a>
+                    <a href="/history" target="_blank" class="nav-btn purple">🔍 歷史資料查詢</a>
+                    <a href="/orb_terminal" target="_blank" class="nav-btn gold">🎯 ORB 實時終端</a>
+                </div>
+            </div>
+
+            <div class="preset-bar">
+                <span class="preset-label">一鍵策略預設方案：</span>
+                <button class="preset-btn active" data-preset="day15_gold">👑 日盤 15m 黃金推薦</button>
+                <button class="preset-btn" data-preset="day30_defensive">🛡️ 穩健 30m 防守</button>
+                <button class="preset-btn" data-preset="both_balanced">🌙 日夜盤全時段平衡</button>
+            </div>
+        </header>
+
+        <!-- 2-Column Workbench -->
+        <div class="workbench">
+            <!-- Left Sidebar -->
+            <aside class="glass-panel sidebar">
+                <div class="section-box">
+                    <div class="section-title"><span>📅 回測區間與帳戶風控</span></div>
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label for="p-start">開始日期</label>
+                            <input type="date" id="p-start">
+                        </div>
+                        <div class="field">
+                            <label for="p-end">結束日期</label>
+                            <input type="date" id="p-end">
+                        </div>
+                    </div>
+                    <div class="quick-date-row">
+                        <button class="mini-chip" data-months="3">近 3 月</button>
+                        <button class="mini-chip" data-months="6">近 6 月</button>
+                        <button class="mini-chip" data-months="12">近 1 年</button>
+                        <button class="mini-chip" data-months="0">全歷史</button>
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label for="p-contract">合約規格</label>
+                            <select id="p-contract">
+                                <option value="MTX" selected>小台 MTX (50/點)</option>
+                                <option value="TX">大台 TX (200/點)</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="p-session">交易時段</label>
+                            <select id="p-session">
+                                <option value="day" selected>僅限日盤 (08:45-13:45)</option>
+                                <option value="night">僅限夜盤 (15:00-05:00)</option>
+                                <option value="both">日夜盤全時段</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label for="p-capital">初始資金 (NT$)</label>
+                            <input type="number" id="p-capital" value="1000000" min="50000" step="50000">
+                        </div>
+                        <div class="field">
+                            <label for="p-risk">單筆風險比例</label>
+                            <select id="p-risk">
+                                <option value="0.005">0.5%</option>
+                                <option value="0.01" selected>1.0%</option>
+                                <option value="0.02">2.0%</option>
+                                <option value="0.03">3.0%</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label for="p-max-lots">最大口數上限 (0=不限)</label>
+                            <input type="number" id="p-max-lots" value="2" min="0" max="100" step="1">
+                        </div>
+                        <div class="field">
+                            <label for="p-slippage">單邊滑價 (點)</label>
+                            <input type="number" id="p-slippage" value="0" min="0" max="20" step="0.5">
+                        </div>
+                    </div>
+                    <div class="toggle-row">
+                        <label for="p-force-min-lot">保底 1 口交易 (Min 1 Lot)</label>
+                        <input type="checkbox" id="p-force-min-lot" checked>
+                    </div>
+                    <div class="toggle-row">
+                        <label for="p-retry-reject" title="開啟後，若突破被濾網擋下，同盤後續 K 棒仍可重新檢查突破">濾網攔截後同盤允許重試</label>
+                        <input type="checkbox" id="p-retry-reject" checked>
+                    </div>
+                </div>
+
+                <div class="section-box">
+                    <div class="section-title"><span>🎯 ORB 進出場與停損</span></div>
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label for="p-probe">開盤區間 (分鐘)</label>
+                            <input type="number" id="p-probe" value="15" min="1" max="60" step="1">
+                        </div>
+                        <div class="field">
+                            <label for="p-ticks">突破緩衝 (點)</label>
+                            <input type="number" id="p-ticks" value="5" min="0" max="30" step="1">
+                        </div>
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label for="p-rr">目標賺賠比 (RR)</label>
+                            <input type="number" id="p-rr" value="3.0" min="0.5" max="10" step="0.1">
+                        </div>
+                        <div class="field">
+                            <label for="p-sl-mode">停損模式</label>
+                            <select id="p-sl-mode">
+                                <option value="atr_dynamic" selected>ATR 動態停損</option>
+                                <option value="bar_extreme">突破 K 棒高低點</option>
+                                <option value="range_edge">開盤區間軌道</option>
+                                <option value="fixed_points">固定點數停損</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label for="p-atr-period">ATR 週期</label>
+                            <input type="number" id="p-atr-period" value="14" min="1" max="100" step="1">
+                        </div>
+                        <div class="field">
+                            <label for="p-atr-mult">ATR 停損倍數</label>
+                            <input type="number" id="p-atr-mult" value="1.5" min="0" max="10" step="0.1">
+                        </div>
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label for="p-min-sl">最低保護點數</label>
+                            <input type="number" id="p-min-sl" value="20" min="5" max="100" step="1">
+                        </div>
+                        <div class="field">
+                            <label for="p-fixed-sl">固定停損點數</label>
+                            <input type="number" id="p-fixed-sl" value="30" min="5" max="200" step="1">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section-box">
+                    <div class="section-title"><span>🛡️ 6 大突破過濾管道</span></div>
+
+                    <div class="filter-subcard">
+                        <div class="toggle-row">
+                            <label for="f-vol-en">1. 成交量突波 (Vol Spike)</label>
+                            <input type="checkbox" id="f-vol-en" checked>
+                        </div>
+                        <div class="form-grid-2">
+                            <div class="field"><label>倍數 Ratio</label><input type="number" id="f-vol-ratio" value="1.5" min="0.5" max="5" step="0.1"></div>
+                            <div class="field"><label>量均線週期</label><input type="number" id="f-vol-ma" value="20" min="5" max="100" step="1"></div>
+                        </div>
+                    </div>
+
+                    <div class="filter-subcard">
+                        <div class="toggle-row">
+                            <label for="f-mom-en">2. 動能門檻 (Momentum)</label>
+                            <input type="checkbox" id="f-mom-en" checked>
+                        </div>
+                        <div class="form-grid-2">
+                            <div class="field"><label>日盤門檻 (0.0005=0.05%)</label><input type="number" id="f-mom-day" value="0.0005" min="0" max="0.01" step="0.0001"></div>
+                            <div class="field"><label>夜盤門檻</label><input type="number" id="f-mom-night" value="0.0003" min="0" max="0.01" step="0.0001"></div>
+                        </div>
+                    </div>
+
+                    <div class="filter-subcard">
+                        <div class="toggle-row">
+                            <label for="f-vwap-en">3. VWAP 均價順勢 (盤別重置)</label>
+                            <input type="checkbox" id="f-vwap-en" checked>
+                        </div>
+                    </div>
+
+                    <div class="filter-subcard">
+                        <div class="toggle-row">
+                            <label for="f-over-en">4. 過度延伸保護 (Over-Ext)</label>
+                            <input type="checkbox" id="f-over-en" checked>
+                        </div>
+                        <div class="form-grid-2">
+                            <div class="field"><label>ATR 倍數</label><input type="number" id="f-over-atr" value="2.0" min="0.5" max="10" step="0.1"></div>
+                            <div class="field"><label>ORB 區間倍數</label><input type="number" id="f-over-orb" value="1.5" min="0.5" max="10" step="0.1"></div>
+                        </div>
+                    </div>
+
+                    <div class="filter-subcard">
+                        <div class="toggle-row">
+                            <label for="f-pa-en">5. Price Action K 線型態</label>
+                            <input type="checkbox" id="f-pa-en">
+                        </div>
+                        <div class="form-grid-2">
+                            <div class="field"><label>最小實體比</label><input type="number" id="f-pa-body" value="0.4" min="0.1" max="0.95" step="0.05"></div>
+                            <div class="field"><label>最大影線比</label><input type="number" id="f-pa-shadow" value="0.5" min="0.1" max="2" step="0.05"></div>
+                        </div>
+                    </div>
+
+                    <div class="filter-subcard">
+                        <div class="toggle-row">
+                            <label for="f-rng-en">6. 開盤區間結構 (ATR 比)</label>
+                            <input type="checkbox" id="f-rng-en">
+                        </div>
+                        <div class="form-grid-2">
+                            <div class="field"><label>最小 ATR 倍數</label><input type="number" id="f-rng-min" value="0.3" min="0.05" max="2" step="0.05"></div>
+                            <div class="field"><label>最大 ATR 倍數</label><input type="number" id="f-rng-max" value="2.5" min="0.5" max="10" step="0.1"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <button class="primary-cta" id="btn-run-backtest">🚀 執行 ORB 回測</button>
+            </aside>
+
+            <!-- Right Main Workspace -->
+            <main class="main-content">
+                <div class="error-banner" id="error-banner"></div>
+
+                <!-- 8 KPI Cards -->
+                <section class="kpi-grid">
+                    <div class="kpi-card">
+                        <div class="kpi-label">總淨利 (Net Profit)</div>
+                        <div class="kpi-val" id="k-net-profit">--</div>
+                        <div class="kpi-sub" id="k-data-range">等待執行...</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">總報酬率 (Total Return)</div>
+                        <div class="kpi-val" id="k-return">--</div>
+                        <div class="kpi-sub" id="k-contract-sub">--</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">最大回撤 (Max Drawdown)</div>
+                        <div class="kpi-val neg" id="k-mdd">--</div>
+                        <div class="kpi-sub">權益高點回落比例</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">卡瑪比率 (Calmar Ratio)</div>
+                        <div class="kpi-val gold" id="k-calmar">--</div>
+                        <div class="kpi-sub">總報酬率 / MDD%</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">獲利因子 (Profit Factor)</div>
+                        <div class="kpi-val" id="k-pf">--</div>
+                        <div class="kpi-sub" id="k-avg-wl">均盈 -- / 均虧 --</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">勝率 (Win Rate)</div>
+                        <div class="kpi-val" id="k-wr">--</div>
+                        <div class="kpi-sub" id="k-consec-loss">最大連虧 -- 次</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">交易次數 / 訊號通過率</div>
+                        <div class="kpi-val" id="k-trades">--</div>
+                        <div class="kpi-sub" id="k-pass-rate">突破訊號 -- 筆</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">單筆期望值 (Expectancy)</div>
+                        <div class="kpi-val" id="k-exp">--</div>
+                        <div class="kpi-sub">扣除手續費與期交稅後</div>
+                    </div>
+                </section>
+
+                <!-- Workspace Tabs -->
+                <section class="glass-panel workspace-panel">
+                    <div class="ws-tabs">
+                        <button class="ws-tab active" data-tab="overview">📈 資金曲線與濾網診斷</button>
+                        <button class="ws-tab" data-tab="breakdown">📊 多維度績效拆解</button>
+                        <button class="ws-tab" data-tab="optimizer">⚡ 參數最佳化器</button>
+                        <button class="ws-tab" data-tab="trades">📋 成交明細流水帳 (<span id="tab-trades-count">0</span>)</button>
+                    </div>
+
+                    <!-- TAB A: Equity + Drawdown + Filter Diagnostics -->
+                    <div class="ws-pane active" id="pane-overview">
+                        <div class="dual-chart-stack">
+                            <div class="chart-card">
+                                <h3><span>資金淨值曲線 (Equity Curve)</span><span style="font-size:0.76rem;color:var(--text-muted);" id="curve-pts-label">--</span></h3>
+                                <div class="equity-box"><canvas id="equityChart"></canvas></div>
+                            </div>
+                            <div class="chart-card">
+                                <h3><span>水下回撤曲線 (Underwater Drawdown %)</span><span style="font-size:0.76rem;color:var(--text-muted);">負值代表距離歷史高點回撤幅度</span></h3>
+                                <div class="dd-box"><canvas id="drawdownChart"></canvas></div>
+                            </div>
+                        </div>
+
+                        <div class="chart-card">
+                            <h3><span>🛡️ 突破過濾管道攔截分析 (Filter Funnel Diagnostics)</span></h3>
+                            <div class="filter-diag-grid">
+                                <div class="diag-summary">
+                                    <div class="diag-stat">
+                                        <div class="diag-stat-lbl">突破評估總訊號</div>
+                                        <div class="diag-stat-val" id="d-total-sig">--</div>
+                                    </div>
+                                    <div class="diag-stat">
+                                        <div class="diag-stat-lbl">放行進場</div>
+                                        <div class="diag-stat-val pos" id="d-passed">--</div>
+                                    </div>
+                                    <div class="diag-stat">
+                                        <div class="diag-stat-lbl">濾網總攔截</div>
+                                        <div class="diag-stat-val neg" id="d-filtered">--</div>
+                                    </div>
+                                    <div class="diag-stat">
+                                        <div class="diag-stat-lbl">最終通過率</div>
+                                        <div class="diag-stat-val gold" id="d-pass-rate">--</div>
+                                    </div>
+                                </div>
+                                <div style="height: 200px; position: relative;">
+                                    <canvas id="filterBarChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TAB B: Multi-Dimensional Breakdown -->
+                    <div class="ws-pane" id="pane-breakdown">
+                        <div class="sub-tabs">
+                            <button class="sub-tab active" data-bd="year">分年度損益</button>
+                            <button class="sub-tab" data-bd="month">分月度損益</button>
+                            <button class="sub-tab" data-bd="session">日盤 vs 夜盤</button>
+                            <button class="sub-tab" data-bd="direction">做多 vs 做空</button>
+                            <button class="sub-tab" data-bd="exit">出場原因統計</button>
+                        </div>
+
+                        <div id="bd-period-wrap" style="display:flex;flex-direction:column;gap:14px;">
+                            <div class="chart-card">
+                                <h3 id="bd-chart-title">分年度淨損益對比 (NT$)</h3>
+                                <div style="height:240px;position:relative;"><canvas id="breakdownChart"></canvas></div>
+                            </div>
+                            <div class="table-scroll">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th class="left">區間</th>
+                                            <th>交易數</th>
+                                            <th>勝場數</th>
+                                            <th>勝率</th>
+                                            <th>獲利因子</th>
+                                            <th>淨損益 (NT$)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="bd-period-tbody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div id="bd-compare-wrap" class="compare-grid" style="display:none;"></div>
+
+                        <div id="bd-exit-wrap" class="table-scroll" style="display:none;">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th class="left">出場原因</th>
+                                        <th>筆數</th>
+                                        <th>佔比</th>
+                                        <th>合計淨損益 (NT$)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bd-exit-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- TAB C: Custom Grid Parameter Optimizer -->
+                    <div class="ws-pane" id="pane-optimizer">
+                        <div class="opt-grid-box">
+                            <div class="opt-dim-card">
+                                <div class="opt-dim-title">1. 開盤區間 (ORB 分鐘)</div>
+                                <div class="opt-chips" data-opt-dim="probe">
+                                    <span class="opt-chip" data-val="5">5m</span>
+                                    <span class="opt-chip checked" data-val="10">10m</span>
+                                    <span class="opt-chip checked" data-val="15">15m</span>
+                                    <span class="opt-chip" data-val="20">20m</span>
+                                    <span class="opt-chip checked" data-val="30">30m</span>
+                                </div>
+                            </div>
+                            <div class="opt-dim-card">
+                                <div class="opt-dim-title">2. 目標賺賠比 (RR Ratio)</div>
+                                <div class="opt-chips" data-opt-dim="rr">
+                                    <span class="opt-chip checked" data-val="1.5">1.5x</span>
+                                    <span class="opt-chip checked" data-val="2.0">2.0x</span>
+                                    <span class="opt-chip" data-val="2.5">2.5x</span>
+                                    <span class="opt-chip checked" data-val="3.0">3.0x</span>
+                                </div>
+                            </div>
+                            <div class="opt-dim-card">
+                                <div class="opt-dim-title">3. 成交量突波 (Vol Spike)</div>
+                                <div class="opt-chips" data-opt-dim="vol">
+                                    <span class="opt-chip" data-val="1.0">1.0x</span>
+                                    <span class="opt-chip checked" data-val="1.2">1.2x</span>
+                                    <span class="opt-chip checked" data-val="1.5">1.5x</span>
+                                    <span class="opt-chip" data-val="2.0">2.0x</span>
+                                </div>
+                            </div>
+                            <div class="opt-dim-card">
+                                <div class="opt-dim-title">4. 動能門檻 (Momentum)</div>
+                                <div class="opt-chips" data-opt-dim="mom">
+                                    <span class="opt-chip" data-val="0.0002">0.02%</span>
+                                    <span class="opt-chip checked" data-val="0.0003">0.03%</span>
+                                    <span class="opt-chip checked" data-val="0.0005">0.05%</span>
+                                    <span class="opt-chip" data-val="0.0007">0.07%</span>
+                                </div>
+                            </div>
+                            <div class="opt-dim-card">
+                                <div class="opt-dim-title">5. 停損模式 (SL Mode)</div>
+                                <div class="opt-chips" data-opt-dim="sl">
+                                    <span class="opt-chip checked" data-val="bar_extreme">Bar Extreme</span>
+                                    <span class="opt-chip" data-val="range_edge">Range Edge</span>
+                                    <span class="opt-chip checked" data-val="atr_dynamic">ATR Dynamic</span>
+                                    <span class="opt-chip" data-val="fixed_points">Fixed Pts</span>
+                                </div>
+                            </div>
+                            <div class="opt-dim-card">
+                                <div class="opt-dim-title">6. VWAP 均價濾網</div>
+                                <div class="opt-chips" data-opt-dim="vwap">
+                                    <span class="opt-chip checked" data-val="true">開啟</span>
+                                    <span class="opt-chip" data-val="false">關閉</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="opt-toolbar">
+                            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                                <span style="font-size:0.85rem;">預計掃描組合：<strong id="opt-combo-count" class="gold">72</strong> 組 / 上限 240 組</span>
+                                <div style="display:flex;align-items:center;gap:6px;">
+                                    <span style="font-size:0.8rem;color:var(--text-muted);">排序目標：</span>
+                                    <select id="opt-sort-by" style="width:auto;">
+                                        <option value="calmar" selected>Calmar Ratio (推薦)</option>
+                                        <option value="net_profit">總淨利 (Net Profit)</option>
+                                        <option value="profit_factor">獲利因子 (PF)</option>
+                                        <option value="win_rate">勝率 (Win Rate)</option>
+                                    </select>
+                                </div>
+                                <div style="display:flex;align-items:center;gap:6px;">
+                                    <span style="font-size:0.8rem;color:var(--text-muted);">最低交易數：</span>
+                                    <input type="number" id="opt-min-trades" value="5" min="1" max="500" style="width:74px;">
+                                </div>
+                            </div>
+                            <button class="primary-cta" id="btn-run-optimize" style="width:auto;padding:9px 20px;">⚡ 啟動多進程參數最佳化</button>
+                        </div>
+
+                        <div class="table-scroll">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th class="left">#</th>
+                                        <th>Calmar</th>
+                                        <th>淨損益 (NT$)</th>
+                                        <th>MDD%</th>
+                                        <th>PF</th>
+                                        <th>勝率</th>
+                                        <th>交易數</th>
+                                        <th class="left">參數組合 (ORB / RR / 量比 / 動能 / 停損 / VWAP)</th>
+                                        <th>操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="opt-tbody">
+                                    <tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:24px;">勾選上方參數網格並點擊「啟動多進程參數最佳化」（將沿用左側日期區間與風控設定）</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- TAB D: Trades Table -->
+                    <div class="ws-pane" id="pane-trades">
+                        <div class="trades-toolbar">
+                            <div class="trades-filters">
+                                <select id="tf-session">
+                                    <option value="all">全部盤別</option>
+                                    <option value="day">僅日盤</option>
+                                    <option value="night">僅夜盤</option>
+                                </select>
+                                <select id="tf-dir">
+                                    <option value="all">全部方向</option>
+                                    <option value="Long">做多 (Long)</option>
+                                    <option value="Short">做空 (Short)</option>
+                                </select>
+                                <select id="tf-pnl">
+                                    <option value="all">全部盈虧</option>
+                                    <option value="win">僅獲利</option>
+                                    <option value="loss">僅虧損</option>
+                                </select>
+                                <input type="text" id="tf-search" placeholder="搜尋時間或出場原因...">
+                            </div>
+                            <span style="font-size:0.78rem;color:var(--text-muted);">點擊任一列即可開啟 /orb_trade_detail 檢視真實濾網數值與 K 線圖</span>
+                        </div>
+
+                        <div class="table-scroll">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th class="left sortable sort-active" data-sort="entry_time">進場時間 <span>▼</span></th>
+                                        <th class="left">盤別 / 方向</th>
+                                        <th>進場 ➔ 出場</th>
+                                        <th class="sortable" data-sort="lots">口數 <span></span></th>
+                                        <th class="sortable" data-sort="net_pnl">淨盈虧 (NT$) <span></span></th>
+                                        <th class="left">出場原因</th>
+                                        <th class="left">量比 / 動能</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="trades-tbody">
+                                    <tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">尚無成交明細</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="pagination-bar">
+                            <span id="trades-page-info">顯示第 0 - 0 筆，共 0 筆</span>
+                            <div style="display:flex;gap:6px;align-items:center;">
+                                <button class="page-btn" id="t-prev">上一頁</button>
+                                <span id="t-page-ind" style="font-family:'JetBrains Mono',monospace;">1 / 1</span>
+                                <button class="page-btn" id="t-next">下一頁</button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script>
+        // =====================================================================
+        // State & Presets
+        // =====================================================================
+        const PAGE_SIZE = 100;
+        const ORB_SHARED_PREF_KEY = 'orb_strategy_prefs_v1';
+        const state = {
+            metaRange: { minDate: '2024-01-02', maxDate: '2026-12-17' },
+            lastResult: null,
+            trades: [],
+            sortKey: 'entry_time',
+            sortDir: 'desc',
+            page: 1,
+            bdTab: 'year',
+            optResults: [],
+            charts: {
+                equity: null,
+                drawdown: null,
+                filterBar: null,
+                breakdown: null,
+            },
+        };
+
+        const PRESETS = {
+            day15_gold: {
+                session_filter: 'day',
+                orb_probe_minutes: 15,
+                orb_breakout_ticks: 5,
+                rr_ratio: 3.0,
+                sl_mode: 'atr_dynamic',
+                orb_atr_period: 14,
+                orb_atr_multiplier: 1.5,
+                min_sl_points: 20,
+                fixed_sl_points: 30,
+                max_lots: 2,
+                slippage_ticks: 0,
+                retry_after_filter_reject: true,
+                enable_volume_spike: true,
+                vol_spike_ratio: 1.5,
+                vol_ma_period: 20,
+                enable_momentum: true,
+                mom_day_pct: 0.0005,
+                mom_night_pct: 0.0003,
+                enable_vwap: true,
+                enable_over_extension: true,
+                over_ext_atr_mult: 2.0,
+                over_ext_orb_mult: 1.5,
+                enable_price_action: false,
+                enable_range_structure: false,
+            },
+            day30_defensive: {
+                session_filter: 'day',
+                orb_probe_minutes: 30,
+                orb_breakout_ticks: 5,
+                rr_ratio: 1.5,
+                sl_mode: 'range_edge',
+                orb_atr_period: 14,
+                orb_atr_multiplier: 1.5,
+                min_sl_points: 20,
+                fixed_sl_points: 30,
+                max_lots: 2,
+                slippage_ticks: 0,
+                retry_after_filter_reject: true,
+                enable_volume_spike: true,
+                vol_spike_ratio: 1.2,
+                vol_ma_period: 20,
+                enable_momentum: true,
+                mom_day_pct: 0.0003,
+                mom_night_pct: 0.0003,
+                enable_vwap: true,
+                enable_over_extension: true,
+                over_ext_atr_mult: 2.0,
+                over_ext_orb_mult: 1.5,
+                enable_price_action: false,
+                enable_range_structure: true,
+                min_range_atr_mult: 0.3,
+                max_range_atr_mult: 2.5,
+            },
+            both_balanced: {
+                session_filter: 'both',
+                orb_probe_minutes: 15,
+                orb_breakout_ticks: 5,
+                rr_ratio: 2.0,
+                sl_mode: 'bar_extreme',
+                orb_atr_period: 14,
+                orb_atr_multiplier: 1.5,
+                min_sl_points: 20,
+                fixed_sl_points: 30,
+                max_lots: 2,
+                slippage_ticks: 0,
+                retry_after_filter_reject: true,
+                enable_volume_spike: true,
+                vol_spike_ratio: 1.5,
+                vol_ma_period: 20,
+                enable_momentum: true,
+                mom_day_pct: 0.0005,
+                mom_night_pct: 0.0003,
+                enable_vwap: true,
+                enable_over_extension: true,
+                over_ext_atr_mult: 2.0,
+                over_ext_orb_mult: 1.5,
+                enable_price_action: false,
+                enable_range_structure: false,
+            },
+        };
+
+        // =====================================================================
+        // Helpers
+        // =====================================================================
+        function fmtMoney(v) {
+            if (v === null || v === undefined || Number.isNaN(v)) return '--';
+            const n = Number(v);
+            const sign = n > 0 ? '+' : '';
+            return `${sign}NT$ ${n.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+        }
+
+        function fmtNum(v, dec = 2) {
+            if (v === null || v === undefined || Number.isNaN(v)) return '--';
+            return Number(v).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+        }
+
+        function shiftMonths(dateStr, months) {
+            const dt = new Date(dateStr + 'T00:00:00+08:00');
+            dt.setMonth(dt.getMonth() - months);
+            const y = dt.getFullYear();
+            const m = String(dt.getMonth() + 1).padStart(2, '0');
+            const d = String(dt.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function showError(msg) {
+            const el = document.getElementById('error-banner');
+            el.textContent = `❌ ${msg}`;
+            el.classList.add('show');
+        }
+
+        function hideError() {
+            document.getElementById('error-banner').classList.remove('show');
+        }
+
+        function saveSharedOrbPrefs(presetOverride = null) {
+            try {
+                const payload = collectBacktestPayload();
+                delete payload.start_date;
+                delete payload.end_date;
+                const activeBtn = document.querySelector('.preset-btn.active');
+                const activePreset = presetOverride !== null ? presetOverride : (activeBtn ? activeBtn.dataset.preset : null);
+                localStorage.setItem(ORB_SHARED_PREF_KEY, JSON.stringify({
+                    ...payload,
+                    activePreset,
+                }));
+            } catch (e) {
+                console.warn('saveSharedOrbPrefs failed:', e);
+            }
+        }
+
+        function loadSharedOrbPrefs() {
+            try {
+                const raw = localStorage.getItem(ORB_SHARED_PREF_KEY);
+                if (!raw) return;
+                const p = JSON.parse(raw);
+                if (!p || typeof p !== 'object') return;
+                const setVal = (id, v) => { if (v !== undefined && v !== null && document.getElementById(id)) document.getElementById(id).value = String(v); };
+                const setChk = (id, v) => { if (v !== undefined && document.getElementById(id)) document.getElementById(id).checked = Boolean(v); };
+
+                setVal('p-capital', p.start_capital);
+                setVal('p-risk', p.risk_pct);
+                setVal('p-contract', p.contract_type);
+                setVal('p-session', p.session_filter);
+                setVal('p-probe', p.orb_probe_minutes);
+                setVal('p-ticks', p.orb_breakout_ticks);
+                setVal('p-rr', p.rr_ratio);
+                setVal('p-sl-mode', p.sl_mode);
+                setVal('p-atr-period', p.orb_atr_period);
+                setVal('p-atr-mult', p.orb_atr_multiplier);
+                setVal('p-min-sl', p.min_sl_points);
+                setVal('p-fixed-sl', p.fixed_sl_points);
+                setVal('p-max-lots', p.max_lots);
+                setVal('p-slippage', p.slippage_ticks);
+                setChk('p-force-min-lot', p.force_min_lot);
+                setChk('p-retry-reject', p.retry_after_filter_reject);
+
+                setChk('f-vol-en', p.enable_volume_spike);
+                setVal('f-vol-ratio', p.vol_spike_ratio);
+                setVal('f-vol-ma', p.vol_ma_period);
+                setChk('f-mom-en', p.enable_momentum);
+                setVal('f-mom-day', p.mom_day_pct);
+                setVal('f-mom-night', p.mom_night_pct);
+                setChk('f-vwap-en', p.enable_vwap);
+                setChk('f-over-en', p.enable_over_extension);
+                setVal('f-over-atr', p.over_ext_atr_mult);
+                setVal('f-over-orb', p.over_ext_orb_mult);
+                setChk('f-pa-en', p.enable_price_action);
+                setVal('f-pa-body', p.min_body_ratio);
+                setVal('f-pa-shadow', p.max_shadow_ratio);
+                setChk('f-rng-en', p.enable_range_structure);
+                setVal('f-rng-min', p.min_range_atr_mult);
+                setVal('f-rng-max', p.max_range_atr_mult);
+
+                document.querySelectorAll('.preset-btn').forEach(b => {
+                    b.classList.toggle('active', Boolean(p.activePreset) && b.dataset.preset === p.activePreset);
+                });
+            } catch (e) {
+                console.warn('loadSharedOrbPrefs failed:', e);
+            }
+        }
+
+        function applyPreset(presetKey) {
+            const p = PRESETS[presetKey];
+            if (!p) return;
+            document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b.dataset.preset === presetKey));
+
+            document.getElementById('p-session').value = p.session_filter;
+            document.getElementById('p-probe').value = p.orb_probe_minutes;
+            document.getElementById('p-ticks').value = p.orb_breakout_ticks;
+            document.getElementById('p-rr').value = p.rr_ratio;
+            document.getElementById('p-sl-mode').value = p.sl_mode;
+            document.getElementById('p-atr-period').value = p.orb_atr_period;
+            document.getElementById('p-atr-mult').value = p.orb_atr_multiplier;
+            document.getElementById('p-min-sl').value = p.min_sl_points;
+            document.getElementById('p-fixed-sl').value = p.fixed_sl_points;
+            document.getElementById('p-max-lots').value = p.max_lots;
+            document.getElementById('p-slippage').value = p.slippage_ticks;
+            document.getElementById('p-retry-reject').checked = p.retry_after_filter_reject;
+
+            document.getElementById('f-vol-en').checked = p.enable_volume_spike;
+            document.getElementById('f-vol-ratio').value = p.vol_spike_ratio;
+            document.getElementById('f-vol-ma').value = p.vol_ma_period;
+            document.getElementById('f-mom-en').checked = p.enable_momentum;
+            document.getElementById('f-mom-day').value = p.mom_day_pct;
+            document.getElementById('f-mom-night').value = p.mom_night_pct;
+            document.getElementById('f-vwap-en').checked = p.enable_vwap;
+            document.getElementById('f-over-en').checked = p.enable_over_extension;
+            document.getElementById('f-over-atr').value = p.over_ext_atr_mult;
+            document.getElementById('f-over-orb').value = p.over_ext_orb_mult;
+            document.getElementById('f-pa-en').checked = p.enable_price_action;
+            document.getElementById('f-rng-en').checked = p.enable_range_structure;
+            if (p.min_range_atr_mult !== undefined) document.getElementById('f-rng-min').value = p.min_range_atr_mult;
+            if (p.max_range_atr_mult !== undefined) document.getElementById('f-rng-max').value = p.max_range_atr_mult;
+            saveSharedOrbPrefs(presetKey);
+        }
+
+        function collectBacktestPayload() {
+            const momDay = parseFloat(document.getElementById('f-mom-day').value || '0.0005');
+            const volRatio = parseFloat(document.getElementById('f-vol-ratio').value || '1.5');
+            return {
+                start_date: document.getElementById('p-start').value || null,
+                end_date: document.getElementById('p-end').value || null,
+                start_capital: parseFloat(document.getElementById('p-capital').value || '1000000'),
+                risk_pct: parseFloat(document.getElementById('p-risk').value || '0.01'),
+                contract_type: document.getElementById('p-contract').value,
+                session_filter: document.getElementById('p-session').value,
+                orb_probe_minutes: parseInt(document.getElementById('p-probe').value || '15', 10),
+                orb_breakout_ticks: parseInt(document.getElementById('p-ticks').value || '5', 10),
+                momentum_threshold: momDay,
+                vol_spike_ratio: volRatio,
+                rr_ratio: parseFloat(document.getElementById('p-rr').value || '3.0'),
+                orb_atr_period: parseInt(document.getElementById('p-atr-period').value || '14', 10),
+                orb_atr_multiplier: parseFloat(document.getElementById('p-atr-mult').value || '1.5'),
+                force_min_lot: document.getElementById('p-force-min-lot').checked,
+                sl_mode: document.getElementById('p-sl-mode').value,
+                min_sl_points: parseFloat(document.getElementById('p-min-sl').value || '20'),
+                fixed_sl_points: parseFloat(document.getElementById('p-fixed-sl').value || '30'),
+                max_lots: parseInt(document.getElementById('p-max-lots').value || '0', 10),
+                slippage_ticks: parseFloat(document.getElementById('p-slippage').value || '0'),
+                retry_after_filter_reject: document.getElementById('p-retry-reject').checked,
+                enable_volume_spike: document.getElementById('f-vol-en').checked,
+                vol_ma_period: parseInt(document.getElementById('f-vol-ma').value || '20', 10),
+                enable_momentum: document.getElementById('f-mom-en').checked,
+                mom_day_pct: momDay,
+                mom_night_pct: parseFloat(document.getElementById('f-mom-night').value || '0.0003'),
+                enable_vwap: document.getElementById('f-vwap-en').checked,
+                enable_over_extension: document.getElementById('f-over-en').checked,
+                over_ext_atr_mult: parseFloat(document.getElementById('f-over-atr').value || '2.0'),
+                over_ext_orb_mult: parseFloat(document.getElementById('f-over-orb').value || '1.5'),
+                enable_price_action: document.getElementById('f-pa-en').checked,
+                min_body_ratio: parseFloat(document.getElementById('f-pa-body').value || '0.4'),
+                max_shadow_ratio: parseFloat(document.getElementById('f-pa-shadow').value || '0.5'),
+                enable_range_structure: document.getElementById('f-rng-en').checked,
+                min_range_atr_mult: parseFloat(document.getElementById('f-rng-min').value || '0.3'),
+                max_range_atr_mult: parseFloat(document.getElementById('f-rng-max').value || '2.5'),
+            };
+        }
+
+        // =====================================================================
+        // Backtest Execution & Rendering
+        // =====================================================================
+        async function loadDbMetadata() {
+            try {
+                const res = await fetch('/api/history/meta');
+                if (!res.ok) return;
+                const data = await res.json();
+                const tf1k = (data.timeframes && data.timeframes['1k']) ? data.timeframes['1k']['TXFR1'] : null;
+                if (tf1k && tf1k.min_date && tf1k.max_date) {
+                    state.metaRange = { minDate: tf1k.min_date, maxDate: tf1k.max_date };
+                    document.getElementById('db-range-badge').textContent = `${tf1k.min_date} ~ ${tf1k.max_date} (${tf1k.count.toLocaleString()} 筆)`;
+                    document.getElementById('p-start').min = tf1k.min_date;
+                    document.getElementById('p-start').max = tf1k.max_date;
+                    document.getElementById('p-end').min = tf1k.min_date;
+                    document.getElementById('p-end').max = tf1k.max_date;
+
+                    const defaultStart = shiftMonths(tf1k.max_date, 12);
+                    document.getElementById('p-end').value = tf1k.max_date;
+                    document.getElementById('p-start').value = defaultStart < tf1k.min_date ? tf1k.min_date : defaultStart;
+                }
+            } catch (e) {
+                console.warn('Meta load skipped:', e);
+            }
+        }
+
+        async function runBacktest() {
+            const btn = document.getElementById('btn-run-backtest');
+            btn.disabled = true;
+            btn.textContent = '⏳ 正在計算 1K 回測...';
+            hideError();
+
+            try {
+                const payload = collectBacktestPayload();
+                saveSharedOrbPrefs();
+                const res = await fetch('/api/backtest/orb', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+                state.lastResult = data;
+                state.trades = data.trades || [];
+                state.page = 1;
+
+                renderKpis(data);
+                renderDualCharts(data.curve || []);
+                renderFilterDiagnostics(data.filter_stats || data.metrics.filter_stats || {});
+                renderBreakdown();
+                renderTrades();
+            } catch (err) {
+                showError(err.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '🚀 執行 ORB 回測';
+            }
+        }
+
+        function renderKpis(data) {
+            const m = data.metrics || {};
+            const info = data.data_info || {};
+            const netEl = document.getElementById('k-net-profit');
+            netEl.textContent = fmtMoney(m.net_profit);
+            netEl.className = `kpi-val ${m.net_profit >= 0 ? 'pos' : 'neg'}`;
+            document.getElementById('k-data-range').textContent = info.start_time
+                ? `${String(info.start_time).slice(0, 10)} ~ ${String(info.end_time).slice(0, 10)} (${(info['1k_rows'] || 0).toLocaleString()} 根)`
+                : '--';
+
+            const retEl = document.getElementById('k-return');
+            retEl.textContent = `${m.total_return > 0 ? '+' : ''}${fmtNum(m.total_return)}%`;
+            retEl.className = `kpi-val ${m.total_return >= 0 ? 'pos' : 'neg'}`;
+            document.getElementById('k-contract-sub').textContent = `${document.getElementById('p-contract').value} / 最大口數 ${document.getElementById('p-max-lots').value || '不限'}`;
+
+            document.getElementById('k-mdd').textContent = `-${fmtNum(m.max_drawdown)}%`;
+            document.getElementById('k-calmar').textContent = fmtNum(m.calmar_ratio);
+            document.getElementById('k-pf').textContent = fmtNum(m.profit_factor);
+            document.getElementById('k-avg-wl').textContent = `均盈 ${fmtNum(m.avg_win, 0)} / 均虧 ${fmtNum(m.avg_loss, 0)}`;
+            document.getElementById('k-wr').textContent = `${fmtNum(m.win_rate)}%`;
+            document.getElementById('k-consec-loss').textContent = `最大連虧 ${m.max_consecutive_losses || 0} 次`;
+            document.getElementById('k-trades').textContent = `${m.total_trades || 0} 筆`;
+            document.getElementById('k-pass-rate').textContent = `訊號 ${m.total_signals || 0} 筆 (通過率 ${fmtNum(m.pass_rate)}%)`;
+
+            const expEl = document.getElementById('k-exp');
+            expEl.textContent = fmtMoney(m.expectancy);
+            expEl.className = `kpi-val ${(m.expectancy || 0) >= 0 ? 'pos' : 'neg'}`;
+            document.getElementById('tab-trades-count').textContent = m.total_trades || 0;
+        }
+
+        function renderDualCharts(curve) {
+            const labels = curve.map(pt => String(pt.time).slice(0, 16));
+            const equities = curve.map(pt => pt.equity);
+            const drawdowns = curve.map(pt => pt.drawdown_pct !== undefined ? pt.drawdown_pct : 0);
+
+            document.getElementById('curve-pts-label').textContent = `${curve.length} 個權益節點`;
+
+            if (state.charts.equity) state.charts.equity.destroy();
+            if (state.charts.drawdown) state.charts.drawdown.destroy();
+
+            const eqCtx = document.getElementById('equityChart').getContext('2d');
+            state.charts.equity = new Chart(eqCtx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: '帳戶淨值 (NT$)',
+                        data: equities,
+                        borderColor: '#fbbf24',
+                        backgroundColor: 'rgba(251, 191, 36, 0.12)',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        fill: true,
+                        tension: 0.2,
+                    }],
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { color: '#8b949e', maxTicksLimit: 8 }, grid: { color: 'rgba(255,255,255,0.04)' } },
+                        y: { ticks: { color: '#8b949e' }, grid: { color: 'rgba(255,255,255,0.04)' } },
+                    },
+                },
+            });
+
+            const ddCtx = document.getElementById('drawdownChart').getContext('2d');
+            state.charts.drawdown = new Chart(ddCtx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: '水下回撤 (%)',
+                        data: drawdowns,
+                        borderColor: '#f43f5e',
+                        backgroundColor: 'rgba(244, 63, 94, 0.22)',
+                        borderWidth: 1.5,
+                        pointRadius: 0,
+                        fill: true,
+                        tension: 0.2,
+                    }],
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { display: false }, grid: { color: 'rgba(255,255,255,0.03)' } },
+                        y: {
+                            max: 0,
+                            ticks: { color: '#fda4af', callback: (v) => `${v}%` },
+                            grid: { color: 'rgba(255,255,255,0.04)' },
+                        },
+                    },
+                },
+            });
+        }
+
+        function renderFilterDiagnostics(fs) {
+            document.getElementById('d-total-sig').textContent = (fs.total_signals || 0).toLocaleString();
+            document.getElementById('d-passed').textContent = (fs.passed_count || 0).toLocaleString();
+            document.getElementById('d-filtered').textContent = (fs.filtered_count || 0).toLocaleString();
+            document.getElementById('d-pass-rate').textContent = `${fmtNum(fs.pass_rate)}%`;
+
+            const rej = fs.reject_by_filter || {};
+            const nameMap = {
+                VolumeSpike: '1. 成交量突波',
+                Momentum: '2. 動能門檻',
+                VWAP: '3. VWAP 均價',
+                OverExtension: '4. 過度延伸',
+                PriceAction: '5. K 線型態 (PA)',
+                RangeStructure: '6. 區間結構',
+            };
+            const entries = Object.entries(rej).sort((a, b) => b[1] - a[1]);
+            const labels = entries.map(([k]) => nameMap[k] || k);
+            const counts = entries.map(([, v]) => v);
+
+            if (state.charts.filterBar) state.charts.filterBar.destroy();
+            const ctx = document.getElementById('filterBarChart').getContext('2d');
+            state.charts.filterBar = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: '攔截次數',
+                        data: counts,
+                        backgroundColor: 'rgba(34, 211, 238, 0.45)',
+                        borderColor: '#22d3ee',
+                        borderWidth: 1,
+                        borderRadius: 6,
+                    }],
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { color: '#8b949e' }, grid: { color: 'rgba(255,255,255,0.04)' } },
+                        y: { ticks: { color: '#f0f6fc' }, grid: { display: false } },
+                    },
+                },
+            });
+        }
+
+        // =====================================================================
+        // Multi-Dimension Breakdown
+        // =====================================================================
+        function renderBreakdown() {
+            const bd = (state.lastResult && state.lastResult.breakdown) || {};
+            const periodWrap = document.getElementById('bd-period-wrap');
+            const compareWrap = document.getElementById('bd-compare-wrap');
+            const exitWrap = document.getElementById('bd-exit-wrap');
+
+            periodWrap.style.display = 'none';
+            compareWrap.style.display = 'none';
+            exitWrap.style.display = 'none';
+
+            if (state.bdTab === 'year' || state.bdTab === 'month') {
+                periodWrap.style.display = 'flex';
+                const rows = state.bdTab === 'year' ? (bd.by_year || []) : (bd.by_month || []);
+                document.getElementById('bd-chart-title').textContent =
+                    state.bdTab === 'year' ? '分年度淨損益對比 (NT$)' : '分月度淨損益對比 (NT$)';
+
+                if (state.charts.breakdown) state.charts.breakdown.destroy();
+                const ctx = document.getElementById('breakdownChart').getContext('2d');
+                state.charts.breakdown = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: rows.map(r => r.period),
+                        datasets: [{
+                            label: '淨損益 (NT$)',
+                            data: rows.map(r => r.net_pnl),
+                            backgroundColor: rows.map(r => r.net_pnl >= 0 ? 'rgba(34, 211, 238, 0.55)' : 'rgba(244, 63, 94, 0.55)'),
+                            borderColor: rows.map(r => r.net_pnl >= 0 ? '#22d3ee' : '#f43f5e'),
+                            borderWidth: 1,
+                            borderRadius: 5,
+                        }],
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            x: { ticks: { color: '#8b949e' }, grid: { display: false } },
+                            y: { ticks: { color: '#8b949e' }, grid: { color: 'rgba(255,255,255,0.04)' } },
+                        },
+                    },
+                });
+
+                const tbody = document.getElementById('bd-period-tbody');
+                tbody.innerHTML = rows.length
+                    ? rows.map(r => `
+                        <tr>
+                            <td class="left">${r.period}</td>
+                            <td>${r.trades}</td>
+                            <td>${r.wins}</td>
+                            <td>${fmtNum(r.win_rate)}%</td>
+                            <td>${fmtNum(r.profit_factor)}</td>
+                            <td class="${r.net_pnl >= 0 ? 'pos' : 'neg'}">${fmtMoney(r.net_pnl)}</td>
+                        </tr>
+                    `).join('')
+                    : '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:20px;">尚無資料</td></tr>';
+            } else if (state.bdTab === 'session' || state.bdTab === 'direction') {
+                compareWrap.style.display = 'grid';
+                const pair = state.bdTab === 'session'
+                    ? [['☀️ 日盤 (08:45 - 13:45)', (bd.by_session || {}).day], ['🌙 夜盤 (15:00 - 05:00)', (bd.by_session || {}).night]]
+                    : [['📈 做多 (Long)', (bd.by_direction || {}).Long], ['📉 做空 (Short)', (bd.by_direction || {}).Short]];
+
+                compareWrap.innerHTML = pair.map(([title, s]) => {
+                    const st = s || { trades: 0, wins: 0, win_rate: 0, net_pnl: 0, profit_factor: 0 };
+                    return `
+                        <div class="compare-card">
+                            <h4>${title}</h4>
+                            <div class="kv-line"><span style="color:var(--text-muted)">交易次數</span><span>${st.trades} 筆</span></div>
+                            <div class="kv-line"><span style="color:var(--text-muted)">勝場 / 勝率</span><span>${st.wins} 筆 (${fmtNum(st.win_rate)}%)</span></div>
+                            <div class="kv-line"><span style="color:var(--text-muted)">獲利因子 (PF)</span><span>${fmtNum(st.profit_factor)}</span></div>
+                            <div class="kv-line"><span style="color:var(--text-muted)">合計淨損益</span><span class="${st.net_pnl >= 0 ? 'pos' : 'neg'}">${fmtMoney(st.net_pnl)}</span></div>
+                        </div>
+                    `;
+                }).join('');
+            } else if (state.bdTab === 'exit') {
+                exitWrap.style.display = 'block';
+                const rows = bd.by_exit_reason || [];
+                document.getElementById('bd-exit-tbody').innerHTML = rows.length
+                    ? rows.map(r => `
+                        <tr>
+                            <td class="left">${r.reason}</td>
+                            <td>${r.count}</td>
+                            <td>${fmtNum(r.pct)}%</td>
+                            <td class="${r.net_pnl >= 0 ? 'pos' : 'neg'}">${fmtMoney(r.net_pnl)}</td>
+                        </tr>
+                    `).join('')
+                    : '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:20px;">尚無資料</td></tr>';
+            }
+        }
+
+        // =====================================================================
+        // Custom Grid Optimizer
+        // =====================================================================
+        function getOptGridSelections() {
+            const readDim = (dim, parser) => {
+                const els = document.querySelectorAll(`.opt-chips[data-opt-dim="${dim}"] .opt-chip.checked`);
+                return Array.from(els).map(el => parser(el.dataset.val));
+            };
+            return {
+                probe_list: readDim('probe', v => parseInt(v, 10)),
+                rr_list: readDim('rr', v => parseFloat(v)),
+                vol_spike_list: readDim('vol', v => parseFloat(v)),
+                momentum_list: readDim('mom', v => parseFloat(v)),
+                sl_mode_list: readDim('sl', v => v),
+                vwap_list: readDim('vwap', v => v === 'true'),
+            };
+        }
+
+        function updateOptComboCount() {
+            const g = getOptGridSelections();
+            const count = g.probe_list.length * g.rr_list.length * g.vol_spike_list.length
+                * g.momentum_list.length * g.sl_mode_list.length * g.vwap_list.length;
+            const el = document.getElementById('opt-combo-count');
+            el.textContent = count;
+            el.style.color = (count === 0 || count > 240) ? '#f43f5e' : '#fbbf24';
+            return count;
+        }
+
+        async function runOptimizer() {
+            const count = updateOptComboCount();
+            if (count === 0) {
+                showError('請在優化器每個維度至少勾選 1 個項目。');
+                return;
+            }
+            if (count > 240) {
+                showError(`參數組合數 (${count}) 超過單次上限 240 組，請取消部分勾選後再執行。`);
+                return;
+            }
+            hideError();
+
+            const btn = document.getElementById('btn-run-optimize');
+            btn.disabled = true;
+            btn.textContent = `⏳ 正在並行掃描 ${count} 組...`;
+
+            const grid = getOptGridSelections();
+            const base = collectBacktestPayload();
+            const payload = {
+                start_date: base.start_date,
+                end_date: base.end_date,
+                start_capital: base.start_capital,
+                risk_pct: base.risk_pct,
+                contract_type: base.contract_type,
+                session_filter: base.session_filter,
+                force_min_lot: base.force_min_lot,
+                ...grid,
+                orb_breakout_ticks: base.orb_breakout_ticks,
+                orb_atr_period: base.orb_atr_period,
+                orb_atr_multiplier: base.orb_atr_multiplier,
+                min_sl_points: base.min_sl_points,
+                fixed_sl_points: base.fixed_sl_points,
+                max_lots: base.max_lots,
+                slippage_ticks: base.slippage_ticks,
+                retry_after_filter_reject: base.retry_after_filter_reject,
+                sort_by: document.getElementById('opt-sort-by').value,
+                min_trades: parseInt(document.getElementById('opt-min-trades').value || '5', 10),
+                enable_volume_spike: base.enable_volume_spike,
+                vol_ma_period: base.vol_ma_period,
+                enable_momentum: base.enable_momentum,
+                enable_over_extension: base.enable_over_extension,
+                over_ext_atr_mult: base.over_ext_atr_mult,
+                over_ext_orb_mult: base.over_ext_orb_mult,
+                enable_price_action: base.enable_price_action,
+                min_body_ratio: base.min_body_ratio,
+                max_shadow_ratio: base.max_shadow_ratio,
+                enable_range_structure: base.enable_range_structure,
+                max_range_atr_mult: base.max_range_atr_mult,
+                min_range_atr_mult: base.min_range_atr_mult,
+            };
+
+            try {
+                const res = await fetch('/api/backtest/orb/optimize', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+                state.optResults = data.opt_results || [];
+                renderOptimizerTable();
+            } catch (err) {
+                showError(err.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '⚡ 啟動多進程參數最佳化';
+            }
+        }
+
+        function renderOptimizerTable() {
+            const tbody = document.getElementById('opt-tbody');
+            const rows = state.optResults.slice(0, 30);
+            if (!rows.length) {
+                tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:24px;">沒有符合最低交易次數門檻的參數組合，請調低門檻或放寬條件。</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = '';
+            rows.forEach((item, idx) => {
+                const p = item.params;
+                const s = item.summary;
+                const tr = document.createElement('tr');
+                tr.className = 'clickable';
+                const net = s.netProfit !== undefined ? s.netProfit : 0;
+                const paramSummary = `ORB:${p.orb_probe_minutes}m | RR:${p.rr_ratio} | Vol:${p.vol_spike_ratio}x | Mom:${(p.momentum_threshold * 100).toFixed(2)}% | SL:${p.sl_mode} | VWAP:${p.enable_vwap ? '開' : '關'}`;
+                tr.innerHTML = `
+                    <td class="left gold">#${idx + 1}</td>
+                    <td class="gold">${fmtNum(s.calmarRatio)}</td>
+                    <td class="${net >= 0 ? 'pos' : 'neg'}">${fmtMoney(net)}</td>
+                    <td class="neg">-${fmtNum(s.maxDrawdown)}%</td>
+                    <td>${fmtNum(s.profitFactor)}</td>
+                    <td>${fmtNum((s.winRate || 0) * 100)}%</td>
+                    <td>${s.totalTrades}</td>
+                    <td class="left" style="font-size:0.78rem;color:#cbd5e1;">${paramSummary}</td>
+                    <td><button class="apply-btn">套用並回測</button></td>
+                `;
+                tr.addEventListener('click', () => applyOptimizedParamsAndRun(p));
+                tbody.appendChild(tr);
+            });
+        }
+
+        async function applyOptimizedParamsAndRun(p) {
+            document.getElementById('p-probe').value = p.orb_probe_minutes;
+            document.getElementById('p-rr').value = p.rr_ratio;
+            document.getElementById('f-vol-ratio').value = p.vol_spike_ratio;
+            document.getElementById('f-mom-day').value = p.momentum_threshold;
+            document.getElementById('f-mom-night').value = p.momentum_threshold;
+            document.getElementById('p-sl-mode').value = p.sl_mode;
+            document.getElementById('f-vwap-en').checked = Boolean(p.enable_vwap);
+
+            document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+            saveSharedOrbPrefs('');
+            switchWorkspaceTab('overview');
+            await runBacktest();
+        }
+
+        // =====================================================================
+        // Trades Table (Filter, Sort, Paginate, Open Detail)
+        // =====================================================================
+        function getFilteredTrades() {
+            const sess = document.getElementById('tf-session').value;
+            const dir = document.getElementById('tf-dir').value;
+            const pnl = document.getElementById('tf-pnl').value;
+            const kw = document.getElementById('tf-search').value.trim().toLowerCase();
+
+            let rows = state.trades.filter(t => {
+                if (sess !== 'all' && t.session_type !== sess) return false;
+                if (dir !== 'all' && t.direction !== dir) return false;
+                if (pnl === 'win' && t.net_pnl <= 0) return false;
+                if (pnl === 'loss' && t.net_pnl > 0) return false;
+                if (kw) {
+                    const hay = `${t.entry_time} ${t.exit_time} ${t.reason || ''}`.toLowerCase();
+                    if (!hay.includes(kw)) return false;
+                }
+                return true;
+            });
+
+            const mul = state.sortDir === 'asc' ? 1 : -1;
+            const key = state.sortKey;
+            rows.sort((a, b) => {
+                const va = a[key];
+                const vb = b[key];
+                if (typeof va === 'string') return va.localeCompare(vb) * mul;
+                return (va - vb) * mul;
+            });
+            return rows;
+        }
+
+        function renderTrades() {
+            const rows = getFilteredTrades();
+            const total = rows.length;
+            const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+            if (state.page > totalPages) state.page = totalPages;
+            if (state.page < 1) state.page = 1;
+
+            const startIdx = (state.page - 1) * PAGE_SIZE;
+            const slice = rows.slice(startIdx, startIdx + PAGE_SIZE);
+            const tbody = document.getElementById('trades-tbody');
+
+            if (!slice.length) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">無符合篩選條件的交易明細</td></tr>';
+                document.getElementById('trades-page-info').textContent = '顯示第 0 - 0 筆，共 0 筆';
+                document.getElementById('t-page-ind').textContent = '1 / 1';
+                document.getElementById('t-prev').disabled = true;
+                document.getElementById('t-next').disabled = true;
+                return;
+            }
+
+            tbody.innerHTML = '';
+            slice.forEach(t => {
+                const tr = document.createElement('tr');
+                tr.className = 'clickable';
+                const isDay = t.session_type === 'day';
+                const isLong = t.direction === 'Long';
+                const ind = t.entry_indicators || {};
+                tr.innerHTML = `
+                    <td class="left">${t.entry_time}</td>
+                    <td class="left">
+                        <span style="color:${isDay ? '#22d3ee' : '#c084fc'};margin-right:6px;">${isDay ? '日盤' : '夜盤'}</span>
+                        <span style="color:${isLong ? '#3fb950' : '#f43f5e'};font-weight:700;">${t.direction}</span>
+                    </td>
+                    <td>${t.entry_price} ➔ ${t.exit_price}</td>
+                    <td>${t.lots}</td>
+                    <td class="${t.net_pnl >= 0 ? 'pos' : 'neg'}" style="font-weight:700;">${fmtMoney(t.net_pnl)}</td>
+                    <td class="left" style="font-family:Roboto,sans-serif;">${t.reason || '--'}</td>
+                    <td class="left" style="font-size:0.77rem;color:#94a3b8;">${ind.vol_ratio || 'N/A'} | ${ind.momentum || 'N/A'}</td>
+                `;
+                tr.addEventListener('click', () => {
+                    localStorage.setItem('active_trade_detail', JSON.stringify(t));
+                    window.open('/orb_trade_detail', '_blank');
+                });
+                tbody.appendChild(tr);
+            });
+
+            const endIdx = Math.min(startIdx + slice.length, total);
+            document.getElementById('trades-page-info').textContent = `顯示第 ${startIdx + 1} - ${endIdx} 筆，共 ${total} 筆`;
+            document.getElementById('t-page-ind').textContent = `${state.page} / ${totalPages}`;
+            document.getElementById('t-prev').disabled = state.page <= 1;
+            document.getElementById('t-next').disabled = state.page >= totalPages;
+        }
+
+        // =====================================================================
+        // Event Wiring & Initialization
+        // =====================================================================
+        function switchWorkspaceTab(tabName) {
+            document.querySelectorAll('.ws-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+            document.querySelectorAll('.ws-pane').forEach(p => p.classList.toggle('active', p.id === `pane-${tabName}`));
+        }
+
+        function bindEvents() {
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    applyPreset(btn.dataset.preset);
+                    runBacktest();
+                });
+            });
+
+            document.querySelectorAll('.mini-chip[data-months]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const months = parseInt(btn.dataset.months, 10);
+                    const maxD = state.metaRange.maxDate;
+                    const minD = state.metaRange.minDate;
+                    document.getElementById('p-end').value = maxD;
+                    if (months === 0) {
+                        document.getElementById('p-start').value = minD;
+                    } else {
+                        const s = shiftMonths(maxD, months);
+                        document.getElementById('p-start').value = s < minD ? minD : s;
+                    }
+                });
+            });
+
+            document.getElementById('btn-run-backtest').addEventListener('click', runBacktest);
+
+            document.querySelectorAll('.ws-tab').forEach(btn => {
+                btn.addEventListener('click', () => switchWorkspaceTab(btn.dataset.tab));
+            });
+
+            document.querySelectorAll('.sub-tab[data-bd]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.bdTab = btn.dataset.bd;
+                    document.querySelectorAll('.sub-tab[data-bd]').forEach(b => b.classList.toggle('active', b.dataset.bd === state.bdTab));
+                    renderBreakdown();
+                });
+            });
+
+            document.querySelectorAll('.opt-chip').forEach(chip => {
+                chip.addEventListener('click', () => {
+                    chip.classList.toggle('checked');
+                    updateOptComboCount();
+                });
+            });
+
+            document.getElementById('btn-run-optimize').addEventListener('click', runOptimizer);
+
+            ['tf-session', 'tf-dir', 'tf-pnl'].forEach(id => {
+                document.getElementById(id).addEventListener('change', () => {
+                    state.page = 1;
+                    renderTrades();
+                });
+            });
+            document.getElementById('tf-search').addEventListener('input', () => {
+                state.page = 1;
+                renderTrades();
+            });
+
+            document.querySelectorAll('#pane-trades th.sortable').forEach(th => {
+                th.addEventListener('click', () => {
+                    const key = th.dataset.sort;
+                    if (state.sortKey === key) {
+                        state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+                    } else {
+                        state.sortKey = key;
+                        state.sortDir = 'desc';
+                    }
+                    document.querySelectorAll('#pane-trades th.sortable').forEach(h => {
+                        const active = h.dataset.sort === state.sortKey;
+                        h.classList.toggle('sort-active', active);
+                        h.querySelector('span').textContent = active ? (state.sortDir === 'asc' ? '▲' : '▼') : '';
+                    });
+                    state.page = 1;
+                    renderTrades();
+                });
+            });
+
+            document.getElementById('t-prev').addEventListener('click', () => { state.page = Math.max(1, state.page - 1); renderTrades(); });
+            document.getElementById('t-next').addEventListener('click', () => { state.page += 1; renderTrades(); });
+        }
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            bindEvents();
+            applyPreset('day15_gold');
+            loadSharedOrbPrefs();
+            updateOptComboCount();
+            await loadDbMetadata();
+            await runBacktest();
+        });
+    </script>
+</body>
+</html>
