@@ -464,13 +464,20 @@
 
         // Render Cards Data
         function renderDetailScorecards() {
-            const isLong = tradeData.direction === 'Long';
+            const dirNorm = String(tradeData.direction || '').toLowerCase();
+            const isLong = dirNorm === 'long';
             const isWin = tradeData.net_pnl > 0;
             let stratLabel = '策略';
             if (tradeData.strategy === 'unicorn_model') {
                 stratLabel = '🦄 Unicorn 獨角獸';
             } else if (tradeData.strategy === 'silver_bullet') {
                 stratLabel = '⚡ Silver Bullet 銀色子彈';
+            } else if (tradeData.strategy === 'resonance') {
+                stratLabel = '⭐ 高勝率共振 (S+/A)';
+            } else if (tradeData.strategy === 'left_poi') {
+                stratLabel = '🛡️ 左側 OB POI 掛單';
+            } else if (tradeData.strategy === 'right_confirm') {
+                stratLabel = '⚡ 右側 OB 突破確認';
             }
             
             // Subtitle
