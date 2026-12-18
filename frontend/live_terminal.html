@@ -3,17 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SMC 聰明錢多時區實時交易終端</title>
+    <title>OB 觸及即時雷達 · 台灣期貨三模型交易終端</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=JetBrains+Mono:wght@400;700&family=Outfit:wght@500;700;800&display=swap" rel="stylesheet">
-    <!-- TradingView Lightweight Charts Local Static -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=JetBrains+Mono:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=Outfit:wght@500;700;800&display=swap" rel="stylesheet">
     <script src="/static/lightweight-charts.standalone.production.js"></script>
     <style>
         :root {
             --bg-color: #06040d;
-            --card-bg: rgba(14, 9, 26, 0.55);
-            --card-border: rgba(255, 255, 255, 0.05);
+            --card-bg: rgba(14, 9, 26, 0.65);
+            --card-border: rgba(255, 255, 255, 0.07);
             --neon-purple: #c084fc;
             --neon-cyan: #22d3ee;
             --neon-pink: #f43f5e;
@@ -22,7 +21,7 @@
             --text-secondary: #9ca3af;
             --success: #10b981;
             --danger: #ef4444;
-            --font-outfit: 'Outfit', sans-serif;
+            --font-outfit: 'Outfit', 'Noto Sans TC', sans-serif;
             --font-mono: 'JetBrains Mono', monospace;
         }
 
@@ -30,118 +29,229 @@
             margin: 0;
             padding: 0;
             box-sizing: border-box;
-            font-family: 'Inter', sans-serif;
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
         }
 
         body {
-            background: radial-gradient(circle at 50% 50%, #0d0822 0%, #030206 100%);
+            background: radial-gradient(circle at 50% 10%, #100b29 0%, #030206 100%);
             color: var(--text-primary);
             min-height: 100vh;
-            padding: 1.2rem;
+            padding: 0.9rem 1.1rem;
             overflow-x: hidden;
             display: flex;
             flex-direction: column;
-            gap: 1rem;
+            gap: 0.7rem;
         }
 
         .container {
-            max-width: 1680px;
+            max-width: 1740px;
             margin: 0 auto;
             width: 100%;
             display: flex;
             flex-direction: column;
-            gap: 1rem;
+            gap: 0.7rem;
             flex: 1;
         }
 
-        /* Header Style */
+        /* Header */
         header {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding-bottom: 0.8rem;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            padding-bottom: 0.55rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
         }
 
         .logo h1 {
             font-family: var(--font-outfit);
             font-weight: 800;
-            font-size: 1.8rem;
+            font-size: 1.55rem;
             background: linear-gradient(135deg, var(--neon-cyan) 0%, var(--neon-purple) 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
-            letter-spacing: -0.5px;
+            letter-spacing: -0.4px;
         }
 
         .logo p {
             color: var(--text-secondary);
-            font-size: 0.82rem;
-            margin-top: 0.2rem;
+            font-size: 0.78rem;
+            margin-top: 0.15rem;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            flex-wrap: wrap;
+        }
+
+        .nav-pill {
+            text-decoration: none;
+            color: var(--text-secondary);
+            font-size: 0.76rem;
+            font-weight: 600;
+            padding: 0.36rem 0.75rem;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: all 0.2s ease;
+        }
+
+        .nav-pill:hover {
+            color: var(--neon-cyan);
+            border-color: rgba(34, 211, 238, 0.45);
         }
 
         .status-badge {
             display: flex;
             align-items: center;
-            gap: 0.5rem;
-            padding: 0.4rem 0.8rem;
+            gap: 0.45rem;
+            padding: 0.36rem 0.8rem;
             border-radius: 50px;
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             font-weight: 600;
             background: rgba(34, 211, 238, 0.06);
-            border: 1px solid rgba(34, 211, 238, 0.12);
+            border: 1px solid rgba(34, 211, 238, 0.15);
             color: var(--neon-cyan);
-            box-shadow: 0 0 15px rgba(34, 211, 238, 0.08);
         }
 
         .status-dot {
             width: 8px;
             height: 8px;
-            background-color: var(--success);
+            background-color: var(--neon-gold);
             border-radius: 50%;
             display: inline-block;
-            box-shadow: 0 0 8px var(--success);
+            box-shadow: 0 0 8px var(--neon-gold);
             animation: pulse 2s infinite;
         }
 
         @keyframes pulse {
             0% { transform: scale(0.9); opacity: 0.6; }
-            50% { transform: scale(1.1); opacity: 1; box-shadow: 0 0 12px var(--success); }
+            50% { transform: scale(1.1); opacity: 1; }
             100% { transform: scale(0.9); opacity: 0.6; }
         }
 
-        /* Control Panel glassmorphic bar */
+        /* 1D & 60K Strategy HUD Bar */
+        .hud-bar {
+            background: var(--card-bg);
+            backdrop-filter: blur(16px);
+            border: 1px solid var(--card-border);
+            border-radius: 12px;
+            padding: 0.55rem 0.95rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            font-size: 0.76rem;
+        }
+
+        .hud-group {
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            flex-wrap: wrap;
+        }
+
+        .hud-label {
+            color: var(--text-secondary);
+            font-weight: 700;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+        }
+
+        .hud-val {
+            font-family: var(--font-mono);
+            color: #fff;
+            font-weight: 600;
+        }
+
+        .hud-pill {
+            padding: 0.18rem 0.55rem;
+            border-radius: 6px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            font-family: var(--font-mono);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(255, 255, 255, 0.04);
+        }
+
+        .hud-pill.bull {
+            color: var(--success);
+            background: rgba(16, 185, 129, 0.12);
+            border-color: rgba(16, 185, 129, 0.35);
+        }
+
+        .hud-pill.bear {
+            color: var(--neon-pink);
+            background: rgba(244, 63, 94, 0.12);
+            border-color: rgba(244, 63, 94, 0.35);
+        }
+
+        .hud-pill.neutral {
+            color: var(--neon-gold);
+            background: rgba(251, 191, 36, 0.1);
+            border-color: rgba(251, 191, 36, 0.3);
+        }
+
+        .hud-pill.cyan {
+            color: var(--neon-cyan);
+            background: rgba(34, 211, 238, 0.1);
+            border-color: rgba(34, 211, 238, 0.35);
+        }
+
+        .prealert-banner {
+            display: none;
+            align-items: center;
+            gap: 0.4rem;
+            padding: 0.2rem 0.65rem;
+            border-radius: 6px;
+            background: rgba(251, 191, 36, 0.14);
+            border: 1px solid rgba(251, 191, 36, 0.45);
+            color: var(--neon-gold);
+            font-weight: 700;
+            font-size: 0.74rem;
+            animation: pulse 1.6s infinite;
+        }
+
+        .prealert-banner.active {
+            display: inline-flex;
+        }
+
+        /* Control Panel Bar */
         .control-bar {
             background: var(--card-bg);
             backdrop-filter: blur(20px);
-            -webkit-backdrop-filter: blur(20px);
             border: 1px solid var(--card-border);
-            border-radius: 14px;
-            padding: 0.8rem 1.2rem;
+            border-radius: 12px;
+            padding: 0.65rem 1rem;
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
-            gap: 1rem;
-            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+            gap: 0.75rem;
         }
 
         .mode-group {
             display: flex;
-            background: rgba(0, 0, 0, 0.3);
-            border: 1px solid rgba(255, 255, 255, 0.05);
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid rgba(255, 255, 255, 0.06);
             border-radius: 8px;
-            padding: 0.2rem;
-            gap: 0.2rem;
+            padding: 0.18rem;
+            gap: 0.18rem;
         }
 
         .mode-btn {
             background: transparent;
             border: none;
             color: var(--text-secondary);
-            padding: 0.4rem 0.9rem;
+            padding: 0.36rem 0.82rem;
             border-radius: 6px;
             cursor: pointer;
-            font-size: 0.82rem;
+            font-size: 0.78rem;
             font-weight: 600;
             transition: all 0.2s ease;
         }
@@ -149,55 +259,99 @@
         .mode-btn.active {
             background: linear-gradient(135deg, var(--neon-cyan) 0%, var(--neon-purple) 100%);
             color: #05030a;
-            box-shadow: 0 0 10px rgba(34, 211, 238, 0.2);
         }
 
         .param-group {
             display: flex;
             align-items: center;
-            gap: 0.8rem;
+            gap: 0.6rem;
             flex-wrap: wrap;
         }
 
         .input-item {
             display: flex;
             flex-direction: column;
-            gap: 0.25rem;
+            gap: 0.18rem;
         }
 
         .input-item label {
-            font-size: 0.7rem;
+            font-size: 0.66rem;
             color: var(--text-secondary);
             text-transform: uppercase;
-            letter-spacing: 0.5px;
+            letter-spacing: 0.4px;
+            font-weight: 600;
         }
 
         .input-item input, .input-item select {
-            background: rgba(0, 0, 0, 0.4);
-            border: 1px solid rgba(255, 255, 255, 0.08);
+            background: rgba(0, 0, 0, 0.42);
+            border: 1px solid rgba(255, 255, 255, 0.1);
             border-radius: 6px;
             color: #fff;
-            padding: 0.35rem 0.6rem;
-            font-size: 0.8rem;
+            padding: 0.32rem 0.55rem;
+            font-size: 0.78rem;
             outline: none;
-            transition: border-color 0.2s;
+        }
+
+        .input-item select option {
+            background: #120d22;
+            color: #fff;
         }
 
         .input-item input:focus, .input-item select:focus {
             border-color: var(--neon-cyan);
         }
 
+        .toggle-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.32rem 0.62rem;
+            border-radius: 7px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(0, 0, 0, 0.35);
+            color: var(--text-secondary);
+            transition: all 0.2s ease;
+            user-select: none;
+        }
+
+        .toggle-pill.active {
+            color: var(--neon-cyan);
+            background: rgba(34, 211, 238, 0.12);
+            border-color: rgba(34, 211, 238, 0.45);
+        }
+
+        .toggle-pill.gold.active {
+            color: var(--neon-gold);
+            background: rgba(251, 191, 36, 0.14);
+            border-color: rgba(251, 191, 36, 0.45);
+        }
+
+        .toggle-pill.green.active {
+            color: var(--success);
+            background: rgba(16, 185, 129, 0.14);
+            border-color: rgba(16, 185, 129, 0.45);
+        }
+
         .btn {
-            padding: 0.45rem 1rem;
-            border-radius: 6px;
-            font-size: 0.82rem;
+            padding: 0.42rem 0.85rem;
+            border-radius: 7px;
+            font-size: 0.78rem;
             font-weight: 700;
             cursor: pointer;
             border: none;
             transition: all 0.2s ease;
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            gap: 0.4rem;
+            gap: 0.35rem;
+        }
+
+        .btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            transform: none !important;
         }
 
         .btn-primary {
@@ -205,199 +359,395 @@
             color: #05030a;
         }
 
-        .btn-primary:hover {
-            box-shadow: 0 0 15px rgba(34, 211, 238, 0.4);
+        .btn-primary:hover:not(:disabled) {
+            box-shadow: 0 0 14px rgba(34, 211, 238, 0.4);
             transform: translateY(-1px);
         }
 
+        .btn-success {
+            background: var(--success);
+            color: #04120c;
+        }
+
         .btn-danger {
-            background: rgba(244, 63, 94, 0.15);
-            border: 1px solid rgba(244, 63, 94, 0.3);
+            background: rgba(244, 63, 94, 0.16);
+            border: 1px solid rgba(244, 63, 94, 0.35);
             color: var(--neon-pink);
         }
 
-        .btn-danger:hover {
-            background: rgba(244, 63, 94, 0.25);
-            box-shadow: 0 0 15px rgba(244, 63, 94, 0.25);
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.07);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #fff;
         }
 
-        /* 2x2 Grid Charts Area */
+        .btn-secondary:hover:not(:disabled) {
+            border-color: var(--neon-cyan);
+            color: var(--neon-cyan);
+        }
+
+        /* 2x2 Grid Charts */
         .grid-container {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            grid-template-rows: 1fr 1fr;
-            gap: 1rem;
-            flex: 1;
-            min-height: 520px;
+            grid-template-rows: minmax(275px, 1fr) minmax(275px, 1fr);
+            gap: 0.85rem;
         }
 
         .chart-card {
             background: var(--card-bg);
             backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
             border: 1px solid var(--card-border);
-            border-radius: 16px;
-            padding: 0.8rem 1rem 1rem 1rem;
-            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.4);
+            border-radius: 14px;
+            padding: 0.65rem 0.85rem 0.75rem 0.85rem;
             display: flex;
             flex-direction: column;
-            gap: 0.5rem;
+            gap: 0.4rem;
             position: relative;
             overflow: hidden;
-            height: 100%;
-        }
-
-        .chart-card::before {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: linear-gradient(135deg, rgba(255, 255, 255, 0.02) 0%, transparent 100%);
-            pointer-events: none;
+            min-height: 275px;
         }
 
         .chart-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.03);
-            padding-bottom: 0.4rem;
-            z-index: 10;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            padding-bottom: 0.35rem;
+            gap: 0.5rem;
         }
 
         .chart-title {
             font-family: var(--font-outfit);
             font-weight: 700;
-            font-size: 0.95rem;
-            letter-spacing: 0.2px;
+            font-size: 0.88rem;
             display: flex;
             align-items: center;
             gap: 0.4rem;
         }
 
         .chart-timeframe-tag {
-            background: rgba(192, 132, 252, 0.08);
-            border: 1px solid rgba(192, 132, 252, 0.15);
+            background: rgba(192, 132, 252, 0.1);
+            border: 1px solid rgba(192, 132, 252, 0.25);
             color: var(--neon-purple);
-            padding: 0.15rem 0.4rem;
+            padding: 0.1rem 0.38rem;
             border-radius: 4px;
-            font-size: 0.65rem;
-            font-weight: bold;
+            font-size: 0.64rem;
+            font-weight: 700;
+            font-family: var(--font-mono);
+        }
+
+        .price-hud {
+            font-size: 0.72rem;
+            color: var(--text-secondary);
             font-family: var(--font-mono);
         }
 
         .chart-canvas-container {
             flex: 1;
             width: 100%;
-            min-height: 200px;
+            min-height: 215px;
             position: relative;
         }
 
-        /* Real-time Alert Section */
-        .alert-section {
-            background: var(--card-bg);
-            border: 1px solid var(--card-border);
-            border-radius: 12px;
-            padding: 0.6rem 1rem;
-            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
-            display: flex;
-            flex-direction: column;
-            gap: 0.4rem;
-            max-height: 150px;
+        /* Bottom 3-Column Dashboard */
+        .bottom-layout {
+            display: grid;
+            grid-template-columns: 1.35fr 1fr 1fr;
+            gap: 0.85rem;
+            align-items: stretch;
         }
 
-        .alert-header {
+        .panel-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(16px);
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 0.75rem 0.95rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+            min-height: 260px;
+            max-height: 310px;
+        }
+
+        .panel-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-            padding-bottom: 0.25rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            padding-bottom: 0.35rem;
+            gap: 0.5rem;
+            flex-wrap: wrap;
         }
 
-        .alert-header-title {
-            font-size: 0.78rem;
-            font-weight: bold;
+        .panel-title {
+            font-size: 0.84rem;
+            font-weight: 700;
             color: var(--neon-cyan);
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
         }
 
-        .alert-wall-box {
-            overflow-y: auto;
+        .account-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            padding: 0.4rem 0.6rem;
+            border-radius: 8px;
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            font-size: 0.73rem;
+            font-family: var(--font-mono);
+        }
+
+        .position-status {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.65rem;
+            padding: 0.45rem 0.6rem;
+            border-radius: 8px;
+            background: rgba(34, 211, 238, 0.04);
+            border: 1px solid rgba(34, 211, 238, 0.14);
+        }
+
+        .pos-item {
+            display: flex;
+            flex-direction: column;
+            gap: 0.08rem;
+        }
+
+        .pos-label {
+            font-size: 0.64rem;
+            color: var(--text-secondary);
+        }
+
+        .pos-val {
+            font-size: 0.78rem;
+            font-weight: 700;
+            font-family: var(--font-mono);
+        }
+
+        .table-scroll {
             flex: 1;
+            overflow-y: auto;
+            overflow-x: auto;
+        }
+
+        table.mini-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.72rem;
+            font-family: var(--font-mono);
+        }
+
+        table.mini-table th {
+            text-align: left;
+            color: var(--text-secondary);
+            padding: 0.28rem 0.35rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            position: sticky;
+            top: 0;
+            background: #0f0a1d;
+            z-index: 2;
+            white-space: nowrap;
+        }
+
+        table.mini-table td {
+            padding: 0.28rem 0.35rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+            white-space: nowrap;
+        }
+
+        .tf-filter-group {
+            display: flex;
+            gap: 0.22rem;
+        }
+
+        .tf-filter-btn {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: var(--text-secondary);
+            padding: 0.14rem 0.42rem;
+            border-radius: 4px;
+            font-size: 0.66rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .tf-filter-btn.active {
+            color: var(--neon-cyan);
+            border-color: rgba(34, 211, 238, 0.45);
+            background: rgba(34, 211, 238, 0.14);
+        }
+
+        .ob-badge {
+            padding: 0.08rem 0.32rem;
+            border-radius: 4px;
+            font-size: 0.65rem;
+            font-weight: 700;
+            display: inline-block;
+        }
+
+        .ob-badge.tf-1d { background: rgba(251, 191, 36, 0.15); color: var(--neon-gold); border: 1px solid rgba(251, 191, 36, 0.35); }
+        .ob-badge.tf-60k { background: rgba(192, 132, 252, 0.15); color: var(--neon-purple); border: 1px solid rgba(192, 132, 252, 0.35); }
+        .ob-badge.tf-15k { background: rgba(34, 211, 238, 0.14); color: var(--neon-cyan); border: 1px solid rgba(34, 211, 238, 0.35); }
+        .ob-badge.tf-5k { background: rgba(16, 185, 129, 0.14); color: var(--success); border: 1px solid rgba(16, 185, 129, 0.35); }
+
+        /* Alert Wall */
+        .alert-wall-box {
+            flex: 1;
+            overflow-y: auto;
             display: flex;
             flex-direction: column;
             gap: 0.35rem;
             font-family: var(--font-mono);
-            font-size: 0.75rem;
-            max-height: 90px;
-            padding-right: 5px;
+            font-size: 0.72rem;
+            padding-right: 4px;
         }
 
         .alert-line {
             display: flex;
-            gap: 0.5rem;
+            gap: 0.4rem;
             align-items: flex-start;
             line-height: 1.35;
         }
 
-        .alert-time {
-            color: var(--text-secondary);
-            flex-shrink: 0;
-        }
-
-        .alert-msg {
-            color: #fff;
-        }
-
-        .alert-msg.info { color: #8892b0; }
-        .alert-msg.success { color: var(--neon-cyan); text-shadow: 0 0 5px rgba(34,211,238,0.2); }
-        .alert-msg.warning { color: var(--neon-purple); text-shadow: 0 0 5px rgba(192,132,252,0.2); }
-        .alert-msg.danger { color: var(--neon-pink); text-shadow: 0 0 5px rgba(244,63,94,0.2); }
-        .alert-msg.gold { color: var(--neon-gold); text-shadow: 0 0 5px rgba(251,191,36,0.2); }
-
-        /* Scrollbar styles */
-        ::-webkit-scrollbar {
-            width: 4px;
-            height: 4px;
-        }
-        ::-webkit-scrollbar-track {
-            background: rgba(255,255,255,0.01);
-        }
-        ::-webkit-scrollbar-thumb {
-            background: rgba(255,255,255,0.08);
-            border-radius: 4px;
-        }
-        ::-webkit-scrollbar-thumb:hover {
-            background: rgba(255,255,255,0.15);
-        }
+        .alert-time { color: var(--text-secondary); flex-shrink: 0; }
+        .alert-msg.info { color: #94a3b8; }
+        .alert-msg.success { color: var(--neon-cyan); }
+        .alert-msg.warning { color: var(--neon-purple); }
+        .alert-msg.danger { color: var(--neon-pink); }
+        .alert-msg.gold { color: var(--neon-gold); }
 
         .session-tag {
-            font-size: 0.72rem;
+            font-size: 0.66rem;
             font-weight: 700;
-            padding: 0.1rem 0.35rem;
+            padding: 0.06rem 0.28rem;
             border-radius: 3px;
-            margin-right: 0.35rem;
-            display: inline-block;
+            flex-shrink: 0;
+        }
+        .session-tag.day { background: rgba(34, 211, 238, 0.12); color: var(--neon-cyan); }
+        .session-tag.night { background: rgba(192, 132, 252, 0.12); color: var(--neon-purple); }
+
+        /* Floating Signal Entry Dialog */
+        .floating-dialog {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(14, 10, 28, 0.96);
+            backdrop-filter: blur(20px);
+            border: 2px solid var(--neon-cyan);
+            box-shadow: 0 0 36px rgba(34, 211, 238, 0.35);
+            border-radius: 14px;
+            padding: 1.15rem;
+            z-index: 10000;
+            width: 380px;
+            display: none;
+            flex-direction: column;
+            gap: 0.7rem;
+        }
+
+        .dialog-header {
+            font-family: var(--font-outfit);
+            font-size: 1rem;
+            font-weight: 800;
+            color: var(--neon-gold);
+            text-align: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 0.45rem;
+        }
+
+        .dialog-body {
+            display: flex;
+            flex-direction: column;
+            gap: 0.38rem;
+            font-size: 0.8rem;
+        }
+
+        .dialog-row {
+            display: flex;
+            justify-content: space-between;
             font-family: var(--font-mono);
         }
-        .session-tag.day {
-            background: rgba(34, 211, 238, 0.12);
-            border: 1px solid rgba(34, 211, 238, 0.25);
-            color: var(--neon-cyan);
+
+        .dialog-row span:first-child { color: var(--text-secondary); }
+
+        .dialog-actions {
+            display: flex;
+            gap: 0.6rem;
+            justify-content: center;
+            margin-top: 0.3rem;
         }
-        .session-tag.night {
-            background: rgba(192, 132, 252, 0.12);
-            border: 1px solid rgba(192, 132, 252, 0.25);
-            color: var(--neon-purple);
+
+        /* Settings Modal */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(3, 2, 8, 0.82);
+            backdrop-filter: blur(12px);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 99999;
+            padding: 1rem;
+        }
+
+        .modal-card {
+            background: rgba(14, 10, 28, 0.97);
+            border: 1px solid rgba(34, 211, 238, 0.32);
+            box-shadow: 0 0 40px rgba(34, 211, 238, 0.18);
+            border-radius: 16px;
+            padding: 1.25rem;
+            width: 100%;
+            max-width: 680px;
+            max-height: 90vh;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 0.85rem;
+        }
+
+        .modal-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.7rem;
+        }
+
+        .modal-section-title {
+            grid-column: 1 / -1;
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--neon-cyan);
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            padding-bottom: 0.25rem;
+            margin-top: 0.2rem;
+        }
+
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-track { background: rgba(255,255,255,0.01); }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 4px; }
+
+        @media (max-width: 1200px) {
+            .bottom-layout {
+                grid-template-columns: 1fr;
+            }
         }
 
         @media (max-width: 1024px) {
             .grid-container {
                 grid-template-columns: 1fr;
-                grid-template-rows: repeat(4, 250px);
+                grid-template-rows: repeat(4, 270px);
+            }
+            .modal-grid {
+                grid-template-columns: 1fr;
             }
         }
     </style>
@@ -407,146 +757,529 @@
         <!-- Header -->
         <header>
             <div class="logo">
-                <h1>SMC 多時區實時交易終端</h1>
-                <p>以 1K, 5K, 15K, 60K 聰明錢結構共振，精確透視大機構主力建倉痕跡</p>
+                <h1>OB 觸及即時雷達 · 台灣期貨三模型交易終端</h1>
+                <p>高勝率共振 (S+/A) ／ 左側 OB POI 掛單 ／ 右側 OB 突破確認 · 1K/5K/15K/60K 即時監控</p>
             </div>
-            <div class="status-badge">
-                <span class="status-dot"></span>
-                <span id="conn-lbl">WebSocket 連接中...</span>
+            <div class="header-right">
+                <a href="/" class="nav-pill">🏠 回到儀表板</a>
+                <a href="/smc_backtest" class="nav-pill">📊 切換回測分析</a>
+                <div class="status-badge">
+                    <span class="status-dot" id="conn-dot"></span>
+                    <span id="conn-lbl">WebSocket 連接中...</span>
+                </div>
             </div>
         </header>
 
+        <!-- 1D & 60K Strategy HUD Bar -->
+        <div class="hud-bar">
+            <div class="hud-group">
+                <span class="hud-label">1D 趨勢濾網</span>
+                <span class="hud-val" id="hud-d1-detail">--</span>
+                <span class="hud-pill neutral" id="hud-d1-bias">中性</span>
+                <span class="hud-pill" id="hud-d1-filter-tag">濾網: 關閉</span>
+            </div>
+            <div class="hud-group">
+                <span class="hud-label">60K 結構 / DR</span>
+                <span class="hud-pill neutral" id="hud-60k-ema">EMA20 --</span>
+                <span class="hud-val" id="hud-60k-dr">DR: --</span>
+                <span class="hud-pill cyan" id="hud-60k-zone">--</span>
+            </div>
+            <div class="hud-group">
+                <span class="hud-pill cyan" id="hud-session">盤別: --</span>
+                <span class="prealert-banner" id="hud-prealert">⏳ 預警中</span>
+            </div>
+        </div>
+
         <!-- Control Hub Bar -->
         <div class="control-bar">
-            <!-- Mode Switcher -->
-            <div class="mode-group">
-                <button class="mode-btn active" id="btn-mode-replay" onclick="switchMode('replay')">⚡ 歷史行情重播</button>
-                <button class="mode-btn" id="btn-mode-live" onclick="switchMode('live')">🟢 模擬實時看盤</button>
-            </div>
-
-            <!-- Parameters Panel -->
-            <div class="param-group" id="replay-controls">
-                <div class="input-item">
-                    <label>重播日期</label>
-                    <input type="date" id="replay-date" value="2026-05-20" min="2024-01-01" max="2026-06-01">
+            <div class="param-group">
+                <!-- Mode Switcher -->
+                <div class="mode-group">
+                    <button class="mode-btn active" id="btn-mode-replay" onclick="switchMode('replay')">⚡ 歷史行情重播</button>
+                    <button class="mode-btn" id="btn-mode-live" onclick="switchMode('live')">🟢 模擬與實盤看盤</button>
                 </div>
 
+                <!-- Replay Controls -->
+                <div class="param-group" id="replay-controls">
+                    <div class="input-item">
+                        <label>重播日期</label>
+                        <input type="date" id="replay-date" value="2026-05-20">
+                    </div>
+                    <div class="input-item">
+                        <label>重播速度</label>
+                        <select id="replay-speed">
+                            <option value="0.25">極速 (0.25秒/根)</option>
+                            <option value="0.5">高速 (0.5秒/根)</option>
+                            <option value="1.0" selected>標準 (1秒/根)</option>
+                            <option value="2.0">慢速 (2秒/根)</option>
+                            <option value="5.0">覆盤 (5秒/根)</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary" id="btn-play" onclick="controlPlay()">🚀 啟動重播</button>
+                    <button class="btn btn-danger" id="btn-stop" onclick="controlStop()" disabled>⏹️ 停止</button>
+                </div>
+
+                <!-- Live Controls -->
+                <div class="param-group" id="live-controls" style="display: none;">
+                    <button class="btn btn-primary" id="btn-play-live" onclick="controlLiveStart()">🚀 啟動模擬看盤</button>
+                    <button class="btn btn-success" id="btn-play-real-live" onclick="controlRealLiveStart()">🟢 啟動 Shioaji 實盤</button>
+                    <button class="btn btn-danger" id="btn-stop-live" onclick="controlLiveStop()" disabled>⏹️ 停止</button>
+                </div>
+            </div>
+
+            <!-- Strategy Quick Controls -->
+            <div class="param-group">
                 <div class="input-item">
-                    <label>重播速度</label>
-                    <select id="replay-speed">
-                        <option value="0.25">極速重播 (0.25秒/根)</option>
-                        <option value="0.5">高速重播 (0.5秒/根)</option>
-                        <option value="1.0" selected>標準實時 (1秒/根)</option>
-                        <option value="2.0">慢速覆盤 (2秒/根)</option>
-                        <option value="5.0">深度學習 (5秒/根)</option>
+                    <label>主模式 (下單/風控)</label>
+                    <select id="quick-primary-strategy" onchange="onQuickStrategyChange()">
+                        <option value="resonance" selected>⭐ 高勝率共振 (S+/A)</option>
+                        <option value="left_poi">🛡️ 左側 OB POI 掛單</option>
+                        <option value="right_confirm">⚡ 右側 OB 突破確認</option>
                     </select>
                 </div>
 
-                <button class="btn btn-primary" id="btn-play" onclick="controlPlay()">🚀 啟動行情重播</button>
-                <button class="btn btn-danger" id="btn-stop" onclick="controlStop()" disabled>⏹️ 停止</button>
-            </div>
+                <div class="input-item">
+                    <label>雷達監控啟用</label>
+                    <div style="display: flex; gap: 0.3rem;">
+                        <button type="button" class="toggle-pill active" id="pill-en-resonance" onclick="toggleEnabledModel('resonance')">共振</button>
+                        <button type="button" class="toggle-pill active" id="pill-en-left_poi" onclick="toggleEnabledModel('left_poi')">左側POI</button>
+                        <button type="button" class="toggle-pill active" id="pill-en-right_confirm" onclick="toggleEnabledModel('right_confirm')">右側突破</button>
+                    </div>
+                </div>
 
-            <div class="param-group" id="live-controls" style="display: none;">
-                <p style="font-size: 0.8rem; color: var(--text-secondary);">💡 行情即時模式：您可以選擇隨機 Tick 的「模擬看盤」，或串接 Shioaji 「真實實盤行情」！</p>
-                <button class="btn btn-primary" id="btn-play-live" onclick="controlLiveStart()">🚀 啟動模擬看盤</button>
-                <button class="btn btn-success" id="btn-play-real-live" onclick="controlRealLiveStart()">🟢 啟動 Shioaji 實盤</button>
-                <button class="btn btn-danger" id="btn-stop-live" onclick="controlLiveStop()" disabled>⏹️ 停止</button>
+                <div class="input-item">
+                    <label>交易方向</label>
+                    <select id="quick-direction" onchange="onQuickStrategyChange()">
+                        <option value="both" selected>多空雙向</option>
+                        <option value="long">純做多</option>
+                        <option value="short">純做空</option>
+                    </select>
+                </div>
+
+                <button type="button" class="toggle-pill gold" id="pill-daily-trend" onclick="toggleDailyTrendQuick()">🔥 1D 趨勢濾網</button>
+                <button type="button" class="toggle-pill green" id="pill-auto-paper" onclick="toggleAutoPaperTrade()">🤖 自動跟單主模式</button>
+                <button type="button" class="btn btn-secondary" onclick="openSettingsModal()">⚙️ 策略與風控設定</button>
             </div>
         </div>
 
         <!-- 2x2 Grid Charts Area -->
         <div class="grid-container">
-            <!-- 1K LTF -->
+            <!-- 1K -->
             <div class="chart-card">
                 <div class="chart-header">
                     <div class="chart-title">
-                        <span>🦄 1K LTF 微觀結構確認</span>
+                        <span>🦄 1K 微觀即時與持倉線</span>
                         <span class="chart-timeframe-tag">1K CHART</span>
                     </div>
-                    <span style="font-size:0.75rem; color:#8892b0; font-family:var(--font-mono);" id="price-lbl-1k">--</span>
+                    <span class="price-hud" id="price-lbl-1k">--</span>
                 </div>
                 <div class="chart-canvas-container" id="canvas-1k"></div>
             </div>
 
-            <!-- 5K HTF -->
+            <!-- 5K -->
             <div class="chart-card">
                 <div class="chart-header">
                     <div class="chart-title">
-                        <span>⚡ 5K HTF 趨勢與掃蕩</span>
+                        <span>⚡ 5K PA 訊號與 5K OB 監控</span>
                         <span class="chart-timeframe-tag">5K CHART</span>
                     </div>
-                    <span style="font-size:0.75rem; color:#8892b0; font-family:var(--font-mono);" id="price-lbl-5k">--</span>
+                    <span class="price-hud" id="price-lbl-5k">--</span>
                 </div>
                 <div class="chart-canvas-container" id="canvas-5k"></div>
             </div>
 
-            <!-- 15K HTF -->
+            <!-- 15K -->
             <div class="chart-card">
                 <div class="chart-header">
                     <div class="chart-title">
-                        <span>🐢 15K 中期結構與 OB 對齊</span>
+                        <span>🐢 15K 中期結構與未緩解 OB</span>
                         <span class="chart-timeframe-tag">15K CHART</span>
                     </div>
-                    <span style="font-size:0.75rem; color:#8892b0; font-family:var(--font-mono);" id="price-lbl-15k">--</span>
+                    <span class="price-hud" id="price-lbl-15k">--</span>
                 </div>
                 <div class="chart-canvas-container" id="canvas-15k"></div>
             </div>
 
-            <!-- 60K Macro -->
+            <!-- 60K -->
             <div class="chart-card">
                 <div class="chart-header">
                     <div class="chart-title">
-                        <span>📈 60K 宏觀波段與前日邊界</span>
+                        <span>📈 60K EMA20 · DR 折溢價 · 60K/1D OB · PDH/PDL</span>
                         <span class="chart-timeframe-tag">60K CHART</span>
                     </div>
-                    <span style="font-size:0.75rem; color:#8892b0; font-family:var(--font-mono);" id="price-lbl-60k">--</span>
+                    <span class="price-hud" id="price-lbl-60k">--</span>
                 </div>
                 <div class="chart-canvas-container" id="canvas-60k"></div>
             </div>
         </div>
 
-        <!-- Alert notifications stream -->
-        <div class="alert-section">
-            <div class="alert-header">
-                <span class="alert-header-title">💻 SMC 實時信號通知牆</span>
-                <span style="font-size: 0.7rem; color: #8892b0;">雙時區結構警報觸發</span>
+        <!-- Bottom 3-Column Real-time Dashboard -->
+        <div class="bottom-layout">
+            <!-- Left: Paper Trading Center -->
+            <div class="panel-card">
+                <div class="panel-header">
+                    <span class="panel-title">📊 模擬交易 (Paper Trading) 管理中心</span>
+                    <div style="display:flex; gap:0.4rem; align-items:center;">
+                        <span style="font-size:0.7rem; color:var(--text-secondary);" id="paper-spec-lbl">MTX · 50元/點</span>
+                        <button class="btn btn-secondary" style="padding:0.2rem 0.5rem; font-size:0.7rem;" onclick="resetPaperAccount()">重置帳戶</button>
+                    </div>
+                </div>
+
+                <div class="account-bar">
+                    <span>淨值: <strong id="acct-equity" style="color:var(--neon-cyan);">1,000,000</strong></span>
+                    <span>累計損益: <strong id="acct-pnl">+0</strong></span>
+                    <span>勝率: <strong id="acct-winrate">0.0%</strong> (<span id="acct-trades">0</span>筆)</span>
+                </div>
+
+                <div class="position-status">
+                    <div class="pos-item">
+                        <span class="pos-label">持倉 / 模型</span>
+                        <span class="pos-val" id="pos-side">無持倉</span>
+                    </div>
+                    <div class="pos-item">
+                        <span class="pos-label">進場價</span>
+                        <span class="pos-val" id="pos-avg-price">--</span>
+                    </div>
+                    <div class="pos-item">
+                        <span class="pos-label">口數(餘/總)</span>
+                        <span class="pos-val" id="pos-lots">--</span>
+                    </div>
+                    <div class="pos-item">
+                        <span class="pos-label">止損 SL</span>
+                        <span class="pos-val" id="pos-sl" style="color: var(--neon-pink);">--</span>
+                    </div>
+                    <div class="pos-item">
+                        <span class="pos-label">TP1 / TP2</span>
+                        <span class="pos-val" id="pos-tp" style="color: var(--neon-cyan);">--</span>
+                    </div>
+                    <div class="pos-item">
+                        <span class="pos-label">浮動損益</span>
+                        <span class="pos-val" id="pos-pnl">--</span>
+                    </div>
+                    <div class="pos-item" style="margin-left: auto;">
+                        <button class="btn btn-danger" id="btn-market-exit" onclick="marketExit()" style="padding: 0.28rem 0.58rem; font-size: 0.72rem;" disabled>一鍵平倉</button>
+                    </div>
+                </div>
+
+                <div class="table-scroll">
+                    <table class="mini-table">
+                        <thead>
+                            <tr>
+                                <th>進場</th>
+                                <th>方向 / 模型</th>
+                                <th>口數</th>
+                                <th>進價</th>
+                                <th>出均</th>
+                                <th>原因</th>
+                                <th>淨損益</th>
+                            </tr>
+                        </thead>
+                        <tbody id="trade-log-body">
+                            <tr><td colspan="7" style="text-align:center; color:var(--text-secondary); padding:1rem;">尚無模擬交易紀錄</td></tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
-            <div class="alert-wall-box" id="alert-wall">
-                <div class="alert-line">
-                    <span class="alert-time">[16:13:00]</span>
-                    <span class="alert-msg info">實時看盤終端初始化完成，準備串接 WebSocket 數據通道...</span>
+
+            <!-- Middle: Active OB Radar List -->
+            <div class="panel-card">
+                <div class="panel-header">
+                    <span class="panel-title" style="color: var(--neon-gold);">📡 活躍 OB 雷達清單</span>
+                    <div class="tf-filter-group">
+                        <button type="button" class="tf-filter-btn active" id="ob-tf-all" onclick="setObTableFilter('all')">全部</button>
+                        <button type="button" class="tf-filter-btn" id="ob-tf-1d" onclick="setObTableFilter('1d')">1D</button>
+                        <button type="button" class="tf-filter-btn" id="ob-tf-60k" onclick="setObTableFilter('60k')">60K</button>
+                        <button type="button" class="tf-filter-btn" id="ob-tf-15k" onclick="setObTableFilter('15k')">15K</button>
+                        <button type="button" class="tf-filter-btn" id="ob-tf-5k" onclick="setObTableFilter('5k')">5K</button>
+                    </div>
+                </div>
+                <div class="table-scroll">
+                    <table class="mini-table">
+                        <thead>
+                            <tr>
+                                <th>週期</th>
+                                <th>方向</th>
+                                <th>區間 (Bot-Top)</th>
+                                <th>50% 中軸</th>
+                                <th>距離</th>
+                                <th>狀態</th>
+                            </tr>
+                        </thead>
+                        <tbody id="active-ob-body">
+                            <tr><td colspan="6" style="text-align:center; color:var(--text-secondary); padding:1rem;">等待 OB 結構掃描...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Right: Signal Alert Wall -->
+            <div class="panel-card">
+                <div class="panel-header">
+                    <span class="panel-title" style="color: var(--neon-purple);">💻 OB 雷達實時信號通知牆</span>
+                    <button type="button" class="tf-filter-btn" onclick="clearAlertWall()">清空</button>
+                </div>
+                <div class="alert-wall-box" id="alert-wall">
+                    <div class="alert-line">
+                        <span class="alert-time">[初始化]</span>
+                        <span class="alert-msg info">OB 觸及即時雷達終端就緒，等待連線...</span>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
 
+    <!-- Floating Signal Entry Dialog -->
+    <div class="floating-dialog" id="signal-dialog">
+        <div class="dialog-header" id="diag-title">🎯 OB 雷達進場訊號確認</div>
+        <div class="dialog-body">
+            <div class="dialog-row">
+                <span>策略模型:</span>
+                <span id="diag-strategy" style="font-weight:700; color:var(--neon-cyan);">--</span>
+            </div>
+            <div class="dialog-row">
+                <span>訊號 / 方向:</span>
+                <span id="diag-dir" style="font-weight:700;">--</span>
+            </div>
+            <div class="dialog-row">
+                <span>參考結構區:</span>
+                <span id="diag-zone">--</span>
+            </div>
+            <div class="dialog-row">
+                <span>建議進場價:</span>
+                <span id="diag-entry" style="font-weight:700; color:#fff;">--</span>
+            </div>
+            <div class="dialog-row">
+                <span>止損 (SL):</span>
+                <span id="diag-sl" style="color:var(--neon-pink);">--</span>
+            </div>
+            <div class="dialog-row">
+                <span>停利 (TP1 / TP2):</span>
+                <span id="diag-tps" style="color:var(--neon-cyan);">--</span>
+            </div>
+            <div class="dialog-row">
+                <span>風控建議口數 / 風險:</span>
+                <span id="diag-sizing" style="color:var(--neon-gold);">--</span>
+            </div>
+        </div>
+        <div class="dialog-actions">
+            <button class="btn btn-primary" onclick="dialogAccept()">✅ 一鍵模擬進場</button>
+            <button class="btn btn-secondary" onclick="dialogIgnore()">忽略</button>
+        </div>
+    </div>
+
+    <!-- Strategy & Risk Settings Modal -->
+    <div class="modal-overlay" id="settings-modal">
+        <div class="modal-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:0.6rem;">
+                <h3 style="color:var(--neon-cyan); font-family:var(--font-outfit); font-size:1.05rem;">⚙️ OB 雷達策略與風控設定（與回測頁同步）</h3>
+                <button type="button" class="btn btn-secondary" style="padding:0.25rem 0.55rem;" onclick="closeSettingsModal()">✕</button>
+            </div>
+
+            <div class="modal-grid">
+                <div class="modal-section-title">1. 合約與時段過濾</div>
+                <div class="input-item">
+                    <label>期貨合約規格</label>
+                    <select id="cfg-contract">
+                        <option value="MTX">小台指 MTX (50元/點 · 費20)</option>
+                        <option value="TX">大台指 TX (200元/點 · 費50)</option>
+                    </select>
+                </div>
+                <div class="input-item">
+                    <label>交易時段過濾</label>
+                    <select id="cfg-session">
+                        <option value="both">全盤 (日盤 + 夜盤)</option>
+                        <option value="day">僅日盤 (08:45 - 13:45)</option>
+                        <option value="night">僅夜盤 (15:00 - 05:00)</option>
+                    </select>
+                </div>
+
+                <div class="modal-section-title">2. ⭐ 高勝率共振模型參數</div>
+                <div class="input-item">
+                    <label>共振評級門檻</label>
+                    <select id="cfg-grade">
+                        <option value="S+_A">S+ 與 A 級 (結構順勢皆測)</option>
+                        <option value="S+">僅 S+ 級 (須同時踩中 OB)</option>
+                    </select>
+                </div>
+                <div class="input-item">
+                    <label>5K PA 觸發型態</label>
+                    <select id="cfg-pa-filter">
+                        <option value="all">全部 (TBF / Pin / 吞噬)</option>
+                        <option value="tbf_or_pin">TBF + Pinbar</option>
+                        <option value="tbf_only">僅 TBF 假突破反轉</option>
+                        <option value="pin_only">僅 Pinbar 長影線</option>
+                    </select>
+                </div>
+                <div class="input-item">
+                    <label>共振停損 ATR14 緩衝倍數</label>
+                    <input type="number" id="cfg-sl-atr" min="0.1" max="3.0" step="0.1" value="0.8">
+                </div>
+                <div class="input-item">
+                    <label>右側突破回溯 K 數</label>
+                    <input type="number" id="cfg-lookback" min="1" max="20" step="1" value="6">
+                </div>
+
+                <div class="modal-section-title">3. 🛡️ 左/右側 OB 偵測與監控</div>
+                <div class="input-item">
+                    <label>OB 觸及監控週期</label>
+                    <select id="cfg-ob-tf">
+                        <option value="all">全週期聯測 (1D>60>15>5)</option>
+                        <option value="60k">60M (60分K)</option>
+                        <option value="15k">15M (15分K)</option>
+                        <option value="5k">5M (5分K)</option>
+                        <option value="1d">1D (日K)</option>
+                    </select>
+                </div>
+                <div class="input-item">
+                    <label>Swing 視窗 / 最小 FVG 點數</label>
+                    <div style="display:flex; gap:0.4rem;">
+                        <input type="number" id="cfg-swing" min="2" max="10" step="1" value="3" title="Swing Window">
+                        <input type="number" id="cfg-min-fvg" min="0" max="20" step="0.5" value="2.0" title="Min FVG Points">
+                    </div>
+                </div>
+
+                <div class="modal-section-title">4. 停利出場與資金風控</div>
+                <div class="input-item">
+                    <label>停利出場機制</label>
+                    <select id="cfg-exit-mode" onchange="syncModalExitControls()">
+                        <option value="split_tp">兩段分批 (TP1 減碼 50%+保本 → TP2)</option>
+                        <option value="tp1_only">單一目標全出 (僅出 TP1)</option>
+                        <option value="tp2_only">單一目標全出 (直拚 TP2)</option>
+                    </select>
+                </div>
+                <div class="input-item" id="cfg-be-wrap" style="display:none;">
+                    <label>單一出場合約保本門檻 (R:R, 0=關)</label>
+                    <input type="number" id="cfg-be-rr" min="0" max="10" step="0.1" value="1.0">
+                </div>
+                <div class="input-item">
+                    <label>主模式 TP1 盈虧比 (R:R，留空用預設)</label>
+                    <input type="number" id="cfg-tp1-rr" min="0.5" max="10" step="0.1" placeholder="預設">
+                </div>
+                <div class="input-item">
+                    <label>主模式 TP2 盈虧比 (R:R，留空用預設)</label>
+                    <input type="number" id="cfg-tp2-rr" min="0.5" max="15" step="0.1" placeholder="預設">
+                </div>
+                <div class="input-item">
+                    <label>持倉模式</label>
+                    <select id="cfg-holding">
+                        <option value="day_trade">當盤強平 (日13:45 / 夜05:00)</option>
+                        <option value="swing">波段持倉 (可留倉)</option>
+                    </select>
+                </div>
+                <div class="input-item">
+                    <label>單邊滑價 (點)</label>
+                    <input type="number" id="cfg-slippage" min="0" max="10" step="0.5" value="0.0">
+                </div>
+                <div class="input-item">
+                    <label>初始資金 (元)</label>
+                    <input type="number" id="cfg-balance" min="50000" step="50000" value="1000000">
+                </div>
+                <div class="input-item">
+                    <label>單筆風險 (%) / 最大口數 (0=不限)</label>
+                    <div style="display:flex; gap:0.4rem;">
+                        <input type="number" id="cfg-risk" min="0.1" max="10" step="0.1" value="1.0">
+                        <input type="number" id="cfg-max-lots" min="0" max="50" step="1" value="2">
+                    </div>
+                </div>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:0.6rem; margin-top:0.3rem;">
+                <button type="button" class="btn btn-secondary" onclick="closeSettingsModal()">取消</button>
+                <button type="button" class="btn btn-primary" onclick="applySettingsFromModal()">💾 套用設定並同步雷達</button>
+            </div>
+        </div>
+    </div>
+
     <script>
-        // Global variables
+        // =========================================================================
+        // 1. Global State & Shared Preferences
+        // =========================================================================
+        const SHARED_PREF_KEY = 'ob_radar_futures_prefs_v1';
+        const LIVE_PREF_KEY = 'ob_radar_live_terminal_prefs_v1';
+
+        const CONTRACT_SPECS = {
+            MTX: { name: '小台指 MTX', pointValue: 50, feePerSide: 20, taxRate: 0.00002 },
+            TX: { name: '大台指 TX', pointValue: 200, feePerSide: 50, taxRate: 0.00002 },
+        };
+
+        const STRATEGY_NAMES = {
+            resonance: '⭐ 高勝率共振',
+            left_poi: '🛡️ 左側 POI',
+            right_confirm: '⚡ 右側突破',
+        };
+
         let ws = null;
-        let activeMode = 'replay'; // replay vs live
+        let activeMode = 'replay';
         let isReplaying = false;
         let isSimulating = false;
         let isRealStreaming = false;
-        
-        // Chart instances and candle series
+        let autoPaperTrade = false;
+        let obTableFilter = 'all';
+
+        let radarParams = {
+            primary_strategy: 'resonance',
+            enabled_strategies: ['resonance', 'left_poi', 'right_confirm'],
+            contract_type: 'MTX',
+            direction: 'both',
+            session_filter: 'both',
+            holding_mode: 'day_trade',
+            max_hold_days: 5,
+            initial_capital: 1000000,
+            risk_pct: 1.0,
+            max_lots: 2,
+            slippage_ticks: 0.0,
+            exit_mode: 'split_tp',
+            rr1: null,
+            rr2: null,
+            breakeven_rr: 1.0,
+            use_daily_trend_filter: false,
+            grade_filter: 'S+_A',
+            pa_filter: 'all',
+            sl_atr_mult: 0.8,
+            monitor_tf: 'all',
+            swing_window: 3,
+            min_fvg_points: 2.0,
+            right_confirm_lookback: 6,
+        };
+
+        // Charts & Series
+        const chartKeys = ['1k', '5k', '15k', '60k'];
         const charts = {};
         const seriesList = {};
-        const chartKeys = ['1k', '5k', '15k', '60k'];
-        
-        // Cache historical data so we don't clear full chart on single tick updates
+        let ema20Series60k = null;
         const candleDataCache = { '1k': [], '5k': [], '15k': [], '60k': [] };
-        
-        // Store drawn priceLines for FVG / OBs / PDH-PDL so we can clear them when updated
-        const activePriceLines = { '1k': [], '5k': [], '15k': [], '60k': [] };
+        let ema20Cache60k = [];
+        const paMarkers5kMap = new Map(); // timeUnix -> marker object
+        const signalMarkers5kMap = new Map(); // timeUnix -> marker object
+        const indicatorPriceLines = { '1k': [], '5k': [], '15k': [], '60k': [] };
+        const positionPriceLines = { '1k': [], '5k': [], '15k': [], '60k': [] };
 
-        // [標準轉換] 將台北 Naive 時間字串，轉換為該時刻在台北 (UTC+8) 的標準 Unix 時間戳（秒）
+        let latestActiveObs = [];
+        let latestObRadar = null;
+        let currentPrice = null;
+        let currentTickTimeStr = null;
+        const preAlertDedupe = new Set();
+
+        // Paper Trading State
+        let pendingSignalPlan = null;
+        let paperAccount = {
+            initialCapital: 1000000,
+            capital: 1000000,
+            trades: [],
+            position: null,
+        };
+
+        // =========================================================================
+        // 2. Timezone & Session Helpers (Taipei UTC+8)
+        // =========================================================================
         function getCorrectedUnixTimestamp(timeStr) {
-            // 強制加上 "+08:00" 尾綴，使 Date 恆將其解析為精確的台北時間真實戳記（不論瀏覽器何處）
-            const dt = new Date(timeStr.replace(' ', 'T') + '+08:00');
+            if (!timeStr) return NaN;
+            const norm = String(timeStr).trim().replace(' ', 'T');
+            const withTz = norm.includes('+') || norm.endsWith('Z') ? norm : `${norm}+08:00`;
+            const dt = new Date(withTz);
             return Math.floor(dt.getTime() / 1000);
         }
 
-        // [時區格式化] 使用瀏覽器原生時區引擎，強行將 Unix 標準時間戳（秒）轉為台北標準時間顯示
         function formatUnixToTaipeiString(unixSecs, formatType = 'time') {
             const dt = new Date(unixSecs * 1000);
             const formatter = new Intl.DateTimeFormat('zh-TW', {
@@ -559,107 +1292,180 @@
                 second: '2-digit',
                 hour12: false
             });
-            
             const parts = formatter.formatToParts(dt);
-            const partMap = {};
-            parts.forEach(p => partMap[p.type] = p.value);
-            
-            if (formatType === 'date') {
-                return `${partMap.year}-${partMap.month}-${partMap.day}`;
-            } else if (formatType === 'time') {
-                return `${partMap.hour}:${partMap.minute}`;
-            } else {
-                return `${partMap.year}-${partMap.month}-${partMap.day} ${partMap.hour}:${partMap.minute}`;
+            const p = {};
+            parts.forEach(item => { p[item.type] = item.value; });
+            if (formatType === 'date') return `${p.year}-${p.month}-${p.day}`;
+            if (formatType === 'time') return `${p.hour}:${p.minute}`;
+            return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+        }
+
+        function getTaiwanSessionLabel(timeStr) {
+            if (!timeStr || !String(timeStr).includes(' ')) return '';
+            const timeParts = String(timeStr).split(' ')[1].split(':');
+            if (timeParts.length < 2) return '';
+            const totalMinutes = parseInt(timeParts[0], 10) * 60 + parseInt(timeParts[1], 10);
+            if (totalMinutes >= 525 && totalMinutes <= 885) return '[日盤]';
+            if (totalMinutes >= 900 || totalMinutes <= 300) return '[夜盤]';
+            return '';
+        }
+
+        function getSessionKey(timeStr) {
+            if (!timeStr || !String(timeStr).includes(' ')) return 'UNKNOWN';
+            const [dPart, tPart] = String(timeStr).split(' ');
+            const [hh, mm] = tPart.split(':').map(n => parseInt(n, 10));
+            const hhmm = hh * 100 + mm;
+            if (hhmm >= 845 && hhmm <= 1445) return `${dPart}_D`;
+            if (hhmm >= 1500) return `${dPart}_N`;
+            const dt = new Date(`${dPart}T00:00:00+08:00`);
+            dt.setDate(dt.getDate() - 1);
+            const prev = formatUnixToTaipeiString(Math.floor(dt.getTime() / 1000), 'date');
+            return `${prev}_N`;
+        }
+
+        // =========================================================================
+        // 3. Preferences Sync (Shared with smc_backtest_ui.html)
+        // =========================================================================
+        function loadPreferences() {
+            try {
+                const sharedRaw = localStorage.getItem(SHARED_PREF_KEY);
+                if (sharedRaw) {
+                    const s = JSON.parse(sharedRaw);
+                    if (s.contract && CONTRACT_SPECS[s.contract]) radarParams.contract_type = s.contract;
+                    if (Number.isFinite(Number(s.balance)) && Number(s.balance) >= 50000) {
+                        radarParams.initial_capital = Math.round(Number(s.balance));
+                    }
+                    if (Number.isFinite(Number(s.risk)) && Number(s.risk) >= 0.1) {
+                        radarParams.risk_pct = Number(s.risk);
+                    }
+                    if (Number.isFinite(Number(s.max_lots)) && Number(s.max_lots) >= 0) {
+                        radarParams.max_lots = Math.round(Number(s.max_lots));
+                    }
+                    if (Number.isFinite(Number(s.slippage)) && Number(s.slippage) >= 0) {
+                        radarParams.slippage_ticks = Number(s.slippage);
+                    }
+                }
+                const liveRaw = localStorage.getItem(LIVE_PREF_KEY);
+                if (liveRaw) {
+                    const l = JSON.parse(liveRaw);
+                    Object.keys(radarParams).forEach(k => {
+                        if (l[k] !== undefined) radarParams[k] = l[k];
+                    });
+                    if (typeof l.autoPaperTrade === 'boolean') autoPaperTrade = l.autoPaperTrade;
+                }
+            } catch (err) {
+                console.warn('Failed to load prefs:', err);
+            }
+            if (!paperAccount.position && paperAccount.trades.length === 0) {
+                paperAccount.initialCapital = radarParams.initial_capital;
+                paperAccount.capital = radarParams.initial_capital;
+            }
+            syncQuickControlsFromState();
+            updatePaperAccountUI();
+        }
+
+        function savePreferences() {
+            try {
+                localStorage.setItem(SHARED_PREF_KEY, JSON.stringify({
+                    contract: radarParams.contract_type,
+                    balance: radarParams.initial_capital,
+                    risk: radarParams.risk_pct,
+                    max_lots: radarParams.max_lots,
+                    slippage: radarParams.slippage_ticks,
+                }));
+                localStorage.setItem(LIVE_PREF_KEY, JSON.stringify({
+                    ...radarParams,
+                    autoPaperTrade,
+                }));
+            } catch (err) {
+                console.warn('Failed to save prefs:', err);
             }
         }
 
-        // [時段識別] 根據台北時間推導屬於日盤還是夜盤時段
-        function getTaiwanSessionLabel(timeStr) {
-            const parts = timeStr.split(' ');
-            if (parts.length < 2) return "";
-            const timeParts = parts[1].split(':');
-            if (timeParts.length < 2) return "";
-            const h = parseInt(timeParts[0]);
-            const m = parseInt(timeParts[1]);
-            
-            const totalMinutes = h * 60 + m;
-            
-            // 日盤: 08:45 ~ 13:45 -> 8*60+45=525 至 13*60+45=825 分鐘
-            if (totalMinutes >= 525 && totalMinutes <= 825) {
-                return "[日盤]";
-            }
-            
-            // 夜盤: 15:00 (900分) ~ 23:59 (1439分) 以及 00:00 (0分) ~ 05:00 (300分)
-            if (totalMinutes >= 900 || totalMinutes <= 300) {
-                return "[夜盤]";
-            }
-            
-            return "";
+        function syncQuickControlsFromState() {
+            document.getElementById('quick-primary-strategy').value = radarParams.primary_strategy;
+            document.getElementById('quick-direction').value = radarParams.direction;
+            ['resonance', 'left_poi', 'right_confirm'].forEach(m => {
+                const el = document.getElementById(`pill-en-${m}`);
+                if (el) el.classList.toggle('active', radarParams.enabled_strategies.includes(m));
+            });
+            document.getElementById('pill-daily-trend').classList.toggle('active', !!radarParams.use_daily_trend_filter);
+            document.getElementById('pill-auto-paper').classList.toggle('active', !!autoPaperTrade);
+
+            const spec = CONTRACT_SPECS[radarParams.contract_type] || CONTRACT_SPECS.MTX;
+            document.getElementById('paper-spec-lbl').textContent = `${radarParams.contract_type} · ${spec.pointValue}元/點`;
         }
-        
-        // Initialize TradingView charts
+
+        function sendParamsToBackend() {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                    action: 'update_ob_radar_params',
+                    params: radarParams,
+                }));
+            }
+        }
+
+        async function loadHistoryMetaDateBounds() {
+            try {
+                const res = await fetch('/api/history/meta?table=futures1k&code=TXFR1');
+                if (!res.ok) return;
+                const meta = await res.json();
+                const dateInput = document.getElementById('replay-date');
+                if (meta.min_ts) dateInput.min = String(meta.min_ts).slice(0, 10);
+                if (meta.max_ts) {
+                    const maxStr = String(meta.max_ts).slice(0, 10);
+                    dateInput.max = maxStr;
+                    dateInput.value = maxStr;
+                }
+            } catch (err) {
+                console.warn('Meta load skipped:', err);
+            }
+        }
+
+        // =========================================================================
+        // 4. Charts Initialization & Rendering
+        // =========================================================================
         function initCharts() {
             const chartOptions = {
                 layout: {
                     background: { type: 'solid', color: 'transparent' },
-                    textColor: '#8892b0',
+                    textColor: '#94a3b8',
                     fontSize: 10,
                     fontFamily: 'JetBrains Mono, Inter, sans-serif'
                 },
                 grid: {
-                    vertLines: { color: 'rgba(255, 255, 255, 0.02)' },
-                    horzLines: { color: 'rgba(255, 255, 255, 0.02)' }
+                    vertLines: { color: 'rgba(255, 255, 255, 0.025)' },
+                    horzLines: { color: 'rgba(255, 255, 255, 0.025)' }
                 },
                 crosshair: {
                     mode: LightweightCharts.CrosshairMode.Normal,
-                    vertLine: {
-                        color: 'rgba(192, 132, 252, 0.25)',
-                        width: 1,
-                        style: 3
-                    },
-                    horzLine: {
-                        color: 'rgba(192, 132, 252, 0.25)',
-                        width: 1,
-                        style: 3
-                    }
+                    vertLine: { color: 'rgba(192, 132, 252, 0.3)', width: 1, style: 3 },
+                    horzLine: { color: 'rgba(192, 132, 252, 0.3)', width: 1, style: 3 }
                 },
-                rightPriceScale: {
-                    borderColor: 'rgba(255, 255, 255, 0.05)',
-                    visible: true
-                },
+                rightPriceScale: { borderColor: 'rgba(255, 255, 255, 0.06)', visible: true },
                 timeScale: {
-                    borderColor: 'rgba(255, 255, 255, 0.05)',
+                    borderColor: 'rgba(255, 255, 255, 0.06)',
                     timeVisible: true,
                     secondsVisible: false,
-                    // 時間軸刻度時區強護甲
-                    tickMarkFormatter: (time, tickMarkType, locale) => {
+                    tickMarkFormatter: (time, tickMarkType) => {
                         const taipeiStr = formatUnixToTaipeiString(time, 'datetime');
-                        const parts = taipeiStr.split(' ');
-                        const datePart = parts[0];
-                        const timePart = parts[1];
-                        
-                        if (tickMarkType === 0) {
-                            return datePart.split('-')[0]; // 年
-                        } else if (tickMarkType === 1 || tickMarkType === 2) {
-                            const subParts = datePart.split('-');
-                            return `${subParts[1]}-${subParts[2]}`; // MM-DD
-                        } else {
-                            return timePart; // HH:MM
+                        const [datePart, timePart] = taipeiStr.split(' ');
+                        if (tickMarkType === 0) return datePart.split('-')[0];
+                        if (tickMarkType === 1 || tickMarkType === 2) {
+                            const sub = datePart.split('-');
+                            return `${sub[1]}-${sub[2]}`;
                         }
+                        return timePart;
                     }
                 },
-                // 十字游標懸停時間時區強護甲
                 localization: {
-                    timeFormatter: (timestamp) => {
-                        return formatUnixToTaipeiString(timestamp, 'datetime');
-                    }
+                    timeFormatter: ts => formatUnixToTaipeiString(ts, 'datetime')
                 }
             };
 
             chartKeys.forEach(key => {
                 const container = document.getElementById(`canvas-${key}`);
                 const chart = LightweightCharts.createChart(container, chartOptions);
-                
                 const series = chart.addCandlestickSeries({
                     upColor: '#22d3ee',
                     downColor: '#f43f5e',
@@ -668,561 +1474,1043 @@
                     wickUpColor: '#22d3ee',
                     wickDownColor: '#f43f5e'
                 });
-                
                 charts[key] = chart;
                 seriesList[key] = series;
-                
-                // Add resize listener
+
+                if (key === '60k') {
+                    ema20Series60k = chart.addLineSeries({
+                        color: '#fbbf24',
+                        lineWidth: 2,
+                        priceLineVisible: false,
+                        lastValueVisible: true,
+                        title: '60K EMA20',
+                    });
+                }
+
                 new ResizeObserver(entries => {
-                    if (entries.length === 0 || !entries[0].contentRect) return;
+                    if (!entries.length || !entries[0].contentRect) return;
                     const { width, height } = entries[0].contentRect;
                     chart.resize(width, height);
                 }).observe(container);
             });
-            
-            appendAlert('圖表初始化成功，2x2 四宮格 TV 畫布就緒。', 'info');
+
+            appendAlert('2x2 四宮格 OB 雷達畫布初始化完成。', 'info');
         }
 
-        // Setup WebSocket connection
+        function clearPriceLines(lineMap, key) {
+            const series = seriesList[key];
+            if (!series) return;
+            lineMap[key].forEach(line => {
+                try { series.removePriceLine(line); } catch (_) {}
+            });
+            lineMap[key] = [];
+        }
+
+        function addPriceLine(lineMap, key, price, color, title, lineStyle = LightweightCharts.LineStyle.Solid, lineWidth = 1) {
+            if (price === null || price === undefined || isNaN(price)) return;
+            const series = seriesList[key];
+            if (!series) return;
+            const line = series.createPriceLine({
+                price: Number(price),
+                color,
+                lineWidth,
+                lineStyle,
+                axisLabelVisible: true,
+                title,
+            });
+            lineMap[key].push(line);
+        }
+
+        function drawObBand(key, ob, color, labelPrefix) {
+            addPriceLine(indicatorPriceLines, key, ob.top, color, `${labelPrefix} Top`, LightweightCharts.LineStyle.Solid, 1);
+            addPriceLine(indicatorPriceLines, key, ob.mid, color, `${labelPrefix} 50%`, LightweightCharts.LineStyle.Dotted, 1);
+            addPriceLine(indicatorPriceLines, key, ob.bottom, color, `${labelPrefix} Bot`, LightweightCharts.LineStyle.Solid, 1);
+        }
+
+        function render5kMarkers() {
+            const merged = [...paMarkers5kMap.values(), ...signalMarkers5kMap.values()];
+            merged.sort((a, b) => a.time - b.time);
+            try {
+                seriesList['5k'].setMarkers(merged);
+            } catch (err) {
+                console.warn('setMarkers 5k error:', err.message);
+            }
+        }
+
+        function updateIndicatorOverlays(obRadar) {
+            if (!obRadar) return;
+            const activeObs = obRadar.active_obs || [];
+            latestActiveObs = activeObs;
+
+            // Clear old indicator lines (keep position lines intact!)
+            chartKeys.forEach(k => clearPriceLines(indicatorPriceLines, k));
+
+            // 1K: draw up to 2 closest active OBs (subtle dashed) as execution reference
+            activeObs.filter(o => !o.used).slice(0, 2).forEach(ob => {
+                const color = ob.ob_type === 'BULLISH' ? 'rgba(34, 211, 238, 0.55)' : 'rgba(244, 63, 94, 0.55)';
+                addPriceLine(indicatorPriceLines, '1k', ob.mid, color, `${ob.tf.toUpperCase()} OB 50%`, LightweightCharts.LineStyle.Dashed, 1);
+            });
+
+            // 5K: up to 3 active 5K OBs
+            activeObs.filter(o => o.tf === '5k' && !o.used).slice(0, 3).forEach(ob => {
+                const color = ob.ob_type === 'BULLISH' ? '#22d3ee' : '#f43f5e';
+                drawObBand('5k', ob, color, `5K ${ob.ob_type === 'BULLISH' ? '多' : '空'}OB`);
+            });
+
+            // 15K: up to 3 active 15K OBs
+            activeObs.filter(o => o.tf === '15k' && !o.used).slice(0, 3).forEach(ob => {
+                const color = ob.ob_type === 'BULLISH' ? '#22d3ee' : '#f43f5e';
+                drawObBand('15k', ob, color, `15K ${ob.ob_type === 'BULLISH' ? '多' : '空'}OB`);
+            });
+
+            // 60K: DR High / Mid / Low + 60K OBs + 1D OBs + PDH/PDL
+            const tf60 = obRadar.tf60 || {};
+            if (tf60.dr_high) addPriceLine(indicatorPriceLines, '60k', tf60.dr_high, 'rgba(192, 132, 252, 0.7)', 'DR High', LightweightCharts.LineStyle.Dashed, 1);
+            if (tf60.dr_mid) addPriceLine(indicatorPriceLines, '60k', tf60.dr_mid, '#c084fc', 'DR 50% 中軸', LightweightCharts.LineStyle.LargeDashed, 1.5);
+            if (tf60.dr_low) addPriceLine(indicatorPriceLines, '60k', tf60.dr_low, 'rgba(192, 132, 252, 0.7)', 'DR Low', LightweightCharts.LineStyle.Dashed, 1);
+
+            activeObs.filter(o => o.tf === '60k' && !o.used).slice(0, 2).forEach(ob => {
+                const color = ob.ob_type === 'BULLISH' ? '#22d3ee' : '#f43f5e';
+                drawObBand('60k', ob, color, `60K OB`);
+            });
+
+            activeObs.filter(o => o.tf === '1d' && !o.used).slice(0, 2).forEach(ob => {
+                const color = '#fbbf24';
+                addPriceLine(indicatorPriceLines, '60k', ob.top, color, `1D ${ob.ob_type === 'BULLISH' ? '多' : '空'}OB Top`, LightweightCharts.LineStyle.Dotted, 1);
+                addPriceLine(indicatorPriceLines, '60k', ob.mid, color, `1D OB 50%`, LightweightCharts.LineStyle.Dashed, 1);
+                addPriceLine(indicatorPriceLines, '60k', ob.bottom, color, `1D ${ob.ob_type === 'BULLISH' ? '多' : '空'}OB Bot`, LightweightCharts.LineStyle.Dotted, 1);
+            });
+
+            if (obRadar.pdh) addPriceLine(indicatorPriceLines, '60k', obRadar.pdh, 'rgba(251, 191, 36, 0.65)', 'PDH (前高)', LightweightCharts.LineStyle.Dashed, 1);
+            if (obRadar.pdl) addPriceLine(indicatorPriceLines, '60k', obRadar.pdl, 'rgba(251, 191, 36, 0.65)', 'PDL (前低)', LightweightCharts.LineStyle.Dashed, 1);
+
+            renderActiveObTable();
+        }
+
+        function updatePositionLinesOnCharts() {
+            ['1k', '5k'].forEach(k => clearPriceLines(positionPriceLines, k));
+            const pos = paperAccount.position;
+            if (!pos) return;
+
+            ['1k', '5k'].forEach(k => {
+                addPriceLine(positionPriceLines, k, pos.entryPrice, '#f3f4f6', `進場 ${pos.direction === 'Long' ? '多' : '空'}`, LightweightCharts.LineStyle.Solid, 1.5);
+                addPriceLine(positionPriceLines, k, pos.currSl, pos.beActive ? '#10b981' : '#f43f5e', pos.beActive ? 'BE 保本止損' : 'SL 止損', LightweightCharts.LineStyle.Dashed, 1.5);
+                if (!pos.tp1Done) {
+                    addPriceLine(positionPriceLines, k, pos.tp1, '#22d3ee', 'TP1', LightweightCharts.LineStyle.Dashed, 1.5);
+                }
+                if (pos.exitMode !== 'tp1_only') {
+                    addPriceLine(positionPriceLines, k, pos.tp2, '#c084fc', 'TP2', LightweightCharts.LineStyle.Dashed, 1.5);
+                }
+            });
+        }
+
+        // =========================================================================
+        // 5. WebSocket Data Processing
+        // =========================================================================
         function connectWS() {
             const loc = window.location;
-            let wsUrl = '';
-            if (loc.protocol === 'https:') {
-                wsUrl = 'wss://' + loc.host + '/api/live/ws';
-            } else {
-                wsUrl = 'ws://' + loc.host + '/api/live/ws';
-            }
-            
+            const wsUrl = (loc.protocol === 'https:' ? 'wss://' : 'ws://') + loc.host + '/api/live/ws';
             ws = new WebSocket(wsUrl);
-            
+
             ws.onopen = () => {
-                document.getElementById('conn-lbl').textContent = 'Shioaji 連接正常';
-                document.querySelector('.status-dot').style.backgroundColor = 'var(--success)';
-                appendAlert('已建立後端 WebSocket 即時廣播通道。', 'success');
+                document.getElementById('conn-lbl').textContent = 'WebSocket 連線正常';
+                document.getElementById('conn-dot').style.backgroundColor = 'var(--success)';
+                document.getElementById('conn-dot').style.boxShadow = '0 0 8px var(--success)';
+                appendAlert('已建立後端即時串流通道。', 'success');
+                sendParamsToBackend();
             };
-            
+
             ws.onclose = () => {
-                document.getElementById('conn-lbl').textContent = ' WebSocket 斷線';
-                document.querySelector('.status-dot').style.backgroundColor = 'var(--danger)';
-                appendAlert('WebSocket 通道斷線，將於 5 秒後重連...', 'danger');
+                document.getElementById('conn-lbl').textContent = 'WebSocket 斷線重連中...';
+                document.getElementById('conn-dot').style.backgroundColor = 'var(--danger)';
+                appendAlert('WebSocket 斷線，5 秒後自動重連...', 'danger');
                 setTimeout(connectWS, 5000);
             };
-            
-            ws.onerror = (err) => {
-                console.error("WS error:", err);
-            };
-            
-            ws.onmessage = (event) => {
+
+            ws.onerror = err => console.error('WS error:', err);
+
+            ws.onmessage = event => {
                 const data = JSON.parse(event.data);
-                
                 if (data.type === 'error') {
                     alert(data.message);
                     appendAlert(data.message, 'danger');
-                    controlStop();
-                    controlLiveStop();
+                    resetPlayButtons();
                 } else if (data.type === 'status') {
                     appendAlert(data.message, 'info');
+                    if (data.message && String(data.message).includes('重播播放完畢')) {
+                        resetPlayButtons();
+                    }
                 } else if (data.type === 'history_init') {
-                    loadHistoryData(data.data);
+                    loadHistoryData(data.data || {}, data.ob_radar || null);
                 } else if (data.type === 'replay_tick' || data.type === 'live_tick') {
                     processTickData(data);
                 }
             };
         }
 
-        // Load preloaded history candles & markers once connection triggers
-        function loadHistoryData(historyMap) {
-            appendAlert("⚙️ 開始載入與預算多時區歷史 SMC 結構...", "info");
-            
+        function loadHistoryData(historyMap, obRadar) {
+            paMarkers5kMap.clear();
+            signalMarkers5kMap.clear();
+
             chartKeys.forEach(key => {
-                const list = historyMap[key];
-                if (!list || list.length === 0) return;
-                
+                const list = historyMap[key] || [];
+                if (!list.length) return;
+
                 const uniqueMap = new Map();
-                const allMarkers = [];
-                
                 list.forEach(c => {
-                    const timeUnix = getCorrectedUnixTimestamp(c.time);
-                    if (isNaN(timeUnix) || timeUnix <= 0) return;
-                    
-                    const candleItem = {
-                        time: timeUnix,
+                    const t = getCorrectedUnixTimestamp(c.time);
+                    if (isNaN(t) || t <= 0) return;
+                    uniqueMap.set(t, {
+                        time: t,
                         open: c.open,
                         high: c.high,
                         low: c.low,
                         close: c.close,
-                        volume: c.volume,
-                        smc_markers: []
-                    };
-                    
-                    uniqueMap.set(timeUnix, candleItem);
-                    
-                    const smc = c.smc;
-                    if (smc) {
-                        if (key === '1k') {
-                            if (smc.choch_bullish) {
-                                candleItem.smc_markers.push({
-                                    time: timeUnix,
-                                    position: 'aboveBar',
-                                    color: '#c084fc',
-                                    shape: 'circle',
-                                    text: '+CHoCH (Bull)'
-                                });
-                            } else if (smc.choch_bearish) {
-                                candleItem.smc_markers.push({
-                                    time: timeUnix,
-                                    position: 'belowBar',
-                                    color: '#c084fc',
-                                    shape: 'circle',
-                                    text: '-CHoCH (Bear)'
-                                });
-                            }
-                        } else if (key === '5k') {
-                            if (smc.sweep_low) {
-                                candleItem.smc_markers.push({
-                                    time: timeUnix,
-                                    position: 'belowBar',
-                                    color: '#fbbf24',
-                                    shape: 'arrowUp',
-                                    text: 'Sweep Low'
-                                });
-                            } else if (smc.sweep_high) {
-                                candleItem.smc_markers.push({
-                                    time: timeUnix,
-                                    position: 'aboveBar',
-                                    color: '#fbbf24',
-                                    shape: 'arrowDown',
-                                    text: 'Sweep High'
-                                });
-                            }
-                        }
-                    }
-                    
-                    if (candleItem.smc_markers.length > 0) {
-                        allMarkers.push(...candleItem.smc_markers);
-                    }
+                    });
                 });
-                
-                const candles = Array.from(uniqueMap.values()).sort((a, b) => a.time - b.time);
 
-                // 1. 全量 setData 加載 (秒開)
+                const candles = Array.from(uniqueMap.values()).sort((a, b) => a.time - b.time);
                 try {
                     seriesList[key].setData(candles);
                 } catch (err) {
-                    console.warn(`[setData History Error] ${key}:`, err.message);
+                    console.warn(`setData error (${key}):`, err.message);
                 }
                 candleDataCache[key] = candles;
-                
-                // 2. 批量加載 markers
-                seriesList[key].setMarkers(allMarkers);
-                
-                // 3. 繪製活躍的歷史 OB / FVG 水平通道帶
+
                 const lastRaw = list[list.length - 1];
-                if (lastRaw && lastRaw.smc) {
-                    const smc = lastRaw.smc;
-                    activePriceLines[key].forEach(line => seriesList[key].removePriceLine(line));
-                    activePriceLines[key] = [];
-                    
-                    if (key === '1k') {
-                        if (smc.fvg_bullish && smc.fvg_top && smc.fvg_bottom) {
-                            drawHorzBand(key, seriesList[key], smc.fvg_bottom, smc.fvg_top, '#22d3ee', '1K FVG');
-                        } else if (smc.fvg_bearish && smc.fvg_top && smc.fvg_bottom) {
-                            drawHorzBand(key, seriesList[key], smc.fvg_bottom, smc.fvg_top, '#f43f5e', '1K FVG');
-                        }
-                    } else if (key === '5k' || key === '15k') {
-                        if (smc.ob_bullish_top && smc.ob_bullish_bottom) {
-                            drawHorzBand(key, seriesList[key], smc.ob_bullish_bottom, smc.ob_bullish_top, '#22d3ee', `${key.toUpperCase()} OB (Bull)`);
-                        }
-                        if (smc.ob_bearish_top && smc.ob_bearish_bottom) {
-                            drawHorzBand(key, seriesList[key], smc.ob_bearish_bottom, smc.ob_bearish_top, '#f43f5e', `${key.toUpperCase()} OB (Bear)`);
-                        }
-                    } else if (key === '60k') {
-                        if (smc.pdh) {
-                            drawSinglePriceLine(key, seriesList[key], smc.pdh, '#fbbf24', 'PDH (前日高點)');
-                        }
-                        if (smc.pdl) {
-                            drawSinglePriceLine(key, seriesList[key], smc.pdl, '#fbbf24', 'PDL (前日低點)');
-                        }
-                    }
-                }
-                
-                // 更新 Header 價格
-                const lastRawC = list[list.length - 1];
-                document.getElementById(`price-lbl-${key}`).textContent = 
-                    `O: ${lastRawC.open} | H: ${lastRawC.high} | L: ${lastRawC.low} | C: ${lastRawC.close} | VOL: ${lastRawC.volume}`;
+                document.getElementById(`price-lbl-${key}`).textContent =
+                    `O:${lastRaw.open} H:${lastRaw.high} L:${lastRaw.low} C:${lastRaw.close} V:${lastRaw.volume}`;
             });
-            
-            appendAlert("🎉 歷史多時區指標與 SMC 結構加載成功，圖表就緒！", "success");
+
+            if (obRadar) {
+                applyObRadarState(obRadar, true);
+            }
+            appendAlert('📊 多時區歷史 K 線與 OB 雷達結構載入完成。', 'success');
         }
 
-        // Process incoming candle and SMC data
         function processTickData(data) {
-            const candles = data.candles;
-            
+            const candles = data.candles || {};
+            const tick = data.tick || {};
+            if (tick.price !== undefined) currentPrice = Number(tick.price);
+            if (tick.datetime) currentTickTimeStr = String(tick.datetime);
+
             chartKeys.forEach(key => {
                 const c = candles[key];
                 if (!c) return;
-                
-                const timeUnix = getCorrectedUnixTimestamp(c.time);
-                if (isNaN(timeUnix) || timeUnix <= 0) return;
+                const t = getCorrectedUnixTimestamp(c.time);
+                if (isNaN(t) || t <= 0) return;
 
-                const newCandle = {
-                    time: timeUnix,
-                    open: c.open,
-                    high: c.high,
-                    low: c.low,
-                    close: c.close,
-                    volume: c.volume
-                };
-                
-                // 1. Manage local cache
-                let cache = candleDataCache[key];
-                const lastIdx = cache.findIndex(item => item.time === timeUnix);
-                if (lastIdx !== -1) {
-                    cache[lastIdx] = newCandle;
+                const bar = { time: t, open: c.open, high: c.high, low: c.low, close: c.close };
+                const cache = candleDataCache[key];
+                const idx = cache.findIndex(item => item.time === t);
+                if (idx !== -1) {
+                    cache[idx] = bar;
                 } else {
-                    cache.push(newCandle);
+                    cache.push(bar);
                     cache.sort((a, b) => a.time - b.time);
                 }
-                if (cache.length > 300) cache.shift();
+                const maxKeep = key === '1k' ? 500 : (key === '5k' ? 400 : 250);
+                if (cache.length > maxKeep) cache.shift();
 
-                const lastCandleInCache = cache.length > 0 ? cache[cache.length - 1] : null;
-                const isLatest = lastCandleInCache && newCandle.time >= lastCandleInCache.time;
-                const series = seriesList[key];
-
+                const lastCached = cache[cache.length - 1];
                 try {
-                    if (isLatest || cache.length <= 1) {
-                        series.update(newCandle);
+                    if (lastCached && bar.time >= lastCached.time) {
+                        seriesList[key].update(bar);
                     } else {
-                        series.setData(cache);
+                        seriesList[key].setData(cache);
                     }
-                } catch (err) {
-                    try {
-                        series.setData(cache);
-                    } catch (fallbackErr) {
-                        console.warn(`[Chart Update Warning] ${key} update bypassed (${fallbackErr.message})`);
-                    }
+                } catch (_) {
+                    try { seriesList[key].setData(cache); } catch (__) {}
                 }
-                
-                // Update header price
-                document.getElementById(`price-lbl-${key}`).textContent = 
-                    `O: ${c.open} | H: ${c.high} | L: ${c.low} | C: ${c.close} | VOL: ${c.volume}`;
-                
-                // 2. Draw SMC Overlays & Markers
-                drawSMCOverlays(key, newCandle, c.smc, c.time);
-            });
-        }
 
-        // Draw structural markers and horizontal channels
-        function drawSMCOverlays(key, candle, smc, rawTime) {
-            if (!smc) return;
-            const series = seriesList[key];
-            
-            // A. Draw markers (Sweep arrows & CHoCH dots)
-            // Lightweight charts markers must have time, position, color, shape, text
-            let currentMarkers = [];
-            
-            // Gather existing markers from cache/history if any. 
-            // In a real terminal, we set markers based on historical signals. 
-            // For this version, let's dynamic add markers.
-            // Since we setMarkers every step, lightweight-charts expects the complete array.
-            // We can scan our candle cache and rebuild the markers for active alerts!
-            // Let's store dynamic markers on the candles directly in our cache!
-            candle.smc_markers = [];
-            
-            if (key === '1k') {
-                if (smc.choch_bullish) {
-                    candle.smc_markers.push({
-                        time: candle.time,
-                        position: 'aboveBar',
-                        color: '#c084fc',
-                        shape: 'circle',
-                        text: '+CHoCH (Bull)'
-                    });
-                    appendAlert(`[1K 結構] 發生 1K 多頭結構轉變 (CHoCH) 於點位 ${smc.choch_price}！`, 'warning', rawTime);
-                } else if (smc.choch_bearish) {
-                    candle.smc_markers.push({
-                        time: candle.time,
-                        position: 'belowBar',
-                        color: '#c084fc',
-                        shape: 'circle',
-                        text: '-CHoCH (Bear)'
-                    });
-                    appendAlert(`[1K 結構] 發生 1K 空頭結構轉變 (CHoCH) 於點位 ${smc.choch_price}！`, 'warning', rawTime);
-                }
-            } else if (key === '5k') {
-                if (smc.sweep_low) {
-                    candle.smc_markers.push({
-                        time: candle.time,
-                        position: 'belowBar',
-                        color: '#fbbf24',
-                        shape: 'arrowUp',
-                        text: 'Sweep Low'
-                    });
-                    appendAlert(`[5K 流動性] 獵取大週期 Pivot Low 流動性 (Sweep Low)！`, 'gold', rawTime);
-                } else if (smc.sweep_high) {
-                    candle.smc_markers.push({
-                        time: candle.time,
-                        position: 'aboveBar',
-                        color: '#fbbf24',
-                        shape: 'arrowDown',
-                        text: 'Sweep High'
-                    });
-                    appendAlert(`[5K 流動性] 獵取大週期 Pivot High 流動性 (Sweep High)！`, 'gold', rawTime);
-                }
-            }
-            
-            // Re-compile and set all markers in our cache
-            const allMarkers = [];
-            candleDataCache[key].forEach(item => {
-                if (item.smc_markers && item.smc_markers.length > 0) {
-                    allMarkers.push(...item.smc_markers);
-                }
+                document.getElementById(`price-lbl-${key}`).textContent =
+                    `O:${c.open} H:${c.high} L:${c.low} C:${c.close} V:${c.volume}`;
             });
-            series.setMarkers(allMarkers);
-            
-            // B. Draw horizontal bands for FVG/OBs using priceLines
-            // 每次更新前先清理舊的 priceLines
-            activePriceLines[key].forEach(line => series.removePriceLine(line));
-            activePriceLines[key] = [];
-            
-            if (key === '1k') {
-                // FVG Bands
-                if (smc.fvg_bullish && smc.fvg_top && smc.fvg_bottom) {
-                    drawHorzBand(key, series, smc.fvg_bottom, smc.fvg_top, '#22d3ee', '1K FVG');
-                } else if (smc.fvg_bearish && smc.fvg_top && smc.fvg_bottom) {
-                    drawHorzBand(key, series, smc.fvg_bottom, smc.fvg_top, '#f43f5e', '1K FVG');
-                }
-            } else if (key === '5k' || key === '15k') {
-                // Order Block Channels
-                if (smc.ob_bullish_top && smc.ob_bullish_bottom) {
-                    drawHorzBand(key, series, smc.ob_bullish_bottom, smc.ob_bullish_top, '#22d3ee', `${key.toUpperCase()} OB (Bull)`);
-                }
-                if (smc.ob_bearish_top && smc.ob_bearish_bottom) {
-                    drawHorzBand(key, series, smc.ob_bearish_bottom, smc.ob_bearish_top, '#f43f5e', `${key.toUpperCase()} OB (Bear)`);
-                }
-            } else if (key === '60k') {
-                // PDH / PDL Lines
-                if (smc.pdh) {
-                    drawSinglePriceLine(key, series, smc.pdh, '#fbbf24', 'PDH (前日高點)');
-                }
-                if (smc.pdl) {
-                    drawSinglePriceLine(key, series, smc.pdl, '#fbbf24', 'PDL (前日低點)');
-                }
+
+            if (data.ob_radar) {
+                applyObRadarState(data.ob_radar, false);
+            }
+
+            // Evaluate open paper position on latest tick
+            if (currentPrice !== null && currentTickTimeStr) {
+                const bar1k = candles['1k'];
+                const barHigh = bar1k ? Math.max(Number(bar1k.high), currentPrice) : currentPrice;
+                const barLow = bar1k ? Math.min(Number(bar1k.low), currentPrice) : currentPrice;
+                evaluatePaperPosition(currentPrice, barHigh, barLow, currentTickTimeStr, data.ob_radar);
             }
         }
 
-        // Draw Horz Channel Band (utilizing two priceLines)
-        function drawHorzBand(key, series, botPrice, topPrice, colorCode, label) {
-            const lineStyle = LightweightCharts.LineStyle.Solid;
-            
-            const topLine = series.createPriceLine({
-                price: topPrice,
-                color: colorCode,
-                lineWidth: 1.5,
-                lineStyle: lineStyle,
-                axisLabelVisible: true,
-                title: `${label} Top`
+        function applyObRadarState(obRadar, isInit) {
+            latestObRadar = obRadar;
+
+            // 1. Update HUD (1D Trend, 60K EMA20 & DR, Session)
+            const d1 = obRadar.d1_trend || {};
+            const d1DetailEl = document.getElementById('hud-d1-detail');
+            const d1BiasEl = document.getElementById('hud-d1-bias');
+            const d1FilterEl = document.getElementById('hud-d1-filter-tag');
+
+            if (d1.close !== null && d1.close !== undefined) {
+                d1DetailEl.textContent = `${d1.date} 收 ${d1.close} | 20MA ${d1.ma20 ?? '--'} | 60MA ${d1.ma60 ?? '--'}`;
+            } else {
+                d1DetailEl.textContent = '1D 資料暖機不足';
+            }
+            if (d1.bias === 'BULL') {
+                d1BiasEl.textContent = '1D 多頭順勢';
+                d1BiasEl.className = 'hud-pill bull';
+            } else if (d1.bias === 'BEAR') {
+                d1BiasEl.textContent = '1D 空頭順勢';
+                d1BiasEl.className = 'hud-pill bear';
+            } else {
+                d1BiasEl.textContent = '1D 盤整中性';
+                d1BiasEl.className = 'hud-pill neutral';
+            }
+            d1FilterEl.textContent = d1.filter_enabled ? '濾網: 啟用' : '濾網: 關閉';
+            d1FilterEl.className = `hud-pill ${d1.filter_enabled ? 'cyan' : ''}`;
+
+            const tf60 = obRadar.tf60 || {};
+            const ema60El = document.getElementById('hud-60k-ema');
+            const dr60El = document.getElementById('hud-60k-dr');
+            const zone60El = document.getElementById('hud-60k-zone');
+            ema60El.textContent = `EMA20 ${tf60.ema20 ?? '--'} (${tf60.bias === 'BULL' ? '偏多' : (tf60.bias === 'BEAR' ? '偏空' : '中性')})`;
+            ema60El.className = `hud-pill ${tf60.bias === 'BULL' ? 'bull' : (tf60.bias === 'BEAR' ? 'bear' : 'neutral')}`;
+            dr60El.textContent = tf60.dr_mid ? `DR [${tf60.dr_low} ~ ${tf60.dr_mid} ~ ${tf60.dr_high}]` : 'DR: --';
+            zone60El.textContent = tf60.zone === 'DISCOUNT' ? '折價區 (Discount)' : (tf60.zone === 'PREMIUM' ? '溢價區 (Premium)' : '--');
+            zone60El.className = `hud-pill ${tf60.zone === 'DISCOUNT' ? 'bull' : (tf60.zone === 'PREMIUM' ? 'bear' : 'neutral')}`;
+
+            document.getElementById('hud-session').textContent = `盤別: ${obRadar.session === 'day' ? '日盤' : '夜盤'}`;
+
+            // 2. Update 60K EMA20 LineSeries
+            if (ema20Series60k && Array.isArray(obRadar.ema20_series_60k) && obRadar.ema20_series_60k.length > 0) {
+                if (isInit) {
+                    const map = new Map();
+                    obRadar.ema20_series_60k.forEach(pt => {
+                        const t = getCorrectedUnixTimestamp(pt.time);
+                        if (!isNaN(t) && t > 0) map.set(t, { time: t, value: pt.value });
+                    });
+                    ema20Cache60k = Array.from(map.values()).sort((a, b) => a.time - b.time);
+                    try { ema20Series60k.setData(ema20Cache60k); } catch (_) {}
+                } else {
+                    const pt = obRadar.ema20_series_60k[obRadar.ema20_series_60k.length - 1];
+                    const t = getCorrectedUnixTimestamp(pt.time);
+                    if (!isNaN(t) && t > 0) {
+                        const item = { time: t, value: pt.value };
+                        const idx = ema20Cache60k.findIndex(x => x.time === t);
+                        if (idx !== -1) ema20Cache60k[idx] = item;
+                        else {
+                            ema20Cache60k.push(item);
+                            ema20Cache60k.sort((a, b) => a.time - b.time);
+                        }
+                        try { ema20Series60k.update(item); } catch (_) {
+                            try { ema20Series60k.setData(ema20Cache60k); } catch (__) {}
+                        }
+                    }
+                }
+            }
+
+            // 3. Update 5K PA Markers
+            if (Array.isArray(obRadar.pa_markers_5k) && obRadar.pa_markers_5k.length > 0) {
+                obRadar.pa_markers_5k.forEach(m => {
+                    const t = getCorrectedUnixTimestamp(m.time_str);
+                    if (!isNaN(t) && t > 0) {
+                        paMarkers5kMap.set(`${t}_${m.is_long}`, {
+                            time: t,
+                            position: m.position,
+                            color: m.color,
+                            shape: m.shape,
+                            text: m.text,
+                        });
+                    }
+                });
+                render5kMarkers();
+            }
+
+            // 4. Update OB & DR PriceLines
+            updateIndicatorOverlays(obRadar);
+
+            // 5. Handle Intra-bar Forming 5K Pre-Alerts
+            const preAlerts = obRadar.pre_alerts || [];
+            const preBanner = document.getElementById('hud-prealert');
+            if (preAlerts.length > 0) {
+                const topPre = preAlerts[0];
+                preBanner.textContent = `⏳ 5K成型預警: ${topPre.signal_label} (${topPre.direction === 'Long' ? '多' : '空'}) @ ${topPre.entry_price}`;
+                preBanner.classList.add('active');
+
+                preAlerts.forEach(pa => {
+                    const dKey = `${pa.strategy}|${pa.direction}|${pa.bar_time}`;
+                    if (!preAlertDedupe.has(dKey)) {
+                        preAlertDedupe.add(dKey);
+                        appendAlert(
+                            `⏳ [盤中預警 · 5K成型中] ${pa.signal_label} (${pa.direction}) @ ${pa.entry_price} | ${pa.ob_zone} — 等待 5K 收盤確認`,
+                            'gold',
+                            currentTickTimeStr || pa.bar_time
+                        );
+                    }
+                });
+            } else {
+                preBanner.classList.remove('active');
+            }
+
+            // 6. Handle Confirmed Signals (Left POI immediate + 5K close Resonance/Right Confirm)
+            const confirmed = obRadar.confirmed_signals || [];
+            confirmed.forEach(sig => {
+                const sigTimeUnix = getCorrectedUnixTimestamp(sig.bar_time);
+                if (!isNaN(sigTimeUnix) && sigTimeUnix > 0) {
+                    signalMarkers5kMap.set(`${sigTimeUnix}_${sig.strategy}_${sig.direction}`, {
+                        time: sigTimeUnix,
+                        position: sig.is_long ? 'belowBar' : 'aboveBar',
+                        color: sig.is_long ? '#10b981' : '#fbbf24',
+                        shape: sig.is_long ? 'arrowUp' : 'arrowDown',
+                        text: `★ ${sig.signal_label}`,
+                    });
+                    render5kMarkers();
+                }
+
+                const timingText = sig.timing === 'realtime_touch' ? '即時觸價' : '5K收盤確認';
+                appendAlert(
+                    `🎯 [${timingText}] ${sig.strategy_label} · ${sig.signal_label} (${sig.direction}) @ ${sig.entry_price} | SL ${sig.sl_price} / TP1 ${sig.tp1} / TP2 ${sig.tp2} (${sig.lots}口)`,
+                    sig.is_long ? 'success' : 'danger',
+                    currentTickTimeStr || sig.bar_time
+                );
+
+                // Auto paper trade for primary model or show floating entry confirmation dialog
+                if (autoPaperTrade && sig.is_primary && !paperAccount.position) {
+                    openPaperPosition(sig, true);
+                } else {
+                    showSignalDialog(sig);
+                }
             });
-            
-            const botLine = series.createPriceLine({
-                price: botPrice,
-                color: colorCode,
-                lineWidth: 1.5,
-                lineStyle: lineStyle,
-                axisLabelVisible: true,
-                title: `${label} Bot`
-            });
-            
-            activePriceLines[key].push(topLine, botLine);
         }
 
-        // Draw Single Price Line
-        function drawSinglePriceLine(key, series, price, colorCode, label) {
-            const line = series.createPriceLine({
-                price: price,
-                color: colorCode,
-                lineWidth: 1.5,
-                lineStyle: LightweightCharts.LineStyle.Dashed,
-                axisLabelVisible: true,
-                title: label
+        // =========================================================================
+        // 6. Active OB Radar Table
+        // =========================================================================
+        window.setObTableFilter = function(tf) {
+            obTableFilter = tf;
+            ['all', '1d', '60k', '15k', '5k'].forEach(k => {
+                document.getElementById(`ob-tf-${k}`).classList.toggle('active', k === tf);
             });
-            activePriceLines[key].push(line);
-        }
+            renderActiveObTable();
+        };
 
-        // Switch modes (Replay vs Live Simulation)
-        window.switchMode = function(mode) {
-            if (isReplaying || isSimulating) {
-                alert("請先停止當前運作的行情重播或看盤模擬，再進行模式切換！");
+        function renderActiveObTable() {
+            const tbody = document.getElementById('active-ob-body');
+            const filtered = latestActiveObs.filter(ob => obTableFilter === 'all' || ob.tf === obTableFilter);
+            if (!filtered.length) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--text-secondary); padding:1rem;">此週期尚無活躍未緩解 OB</td></tr>';
                 return;
             }
-            
-            activeMode = mode;
-            
-            // Clear styles
-            document.getElementById('btn-mode-replay').classList.remove('active');
-            document.getElementById('btn-mode-live').classList.remove('active');
-            
-            // Hide elements
-            document.getElementById('replay-controls').style.display = 'none';
-            document.getElementById('live-controls').style.display = 'none';
-            
-            if (mode === 'replay') {
-                document.getElementById('btn-mode-replay').classList.add('active');
-                document.getElementById('replay-controls').style.display = 'flex';
-                appendAlert('已切換至「歷史行情重播模式」。', 'info');
-            } else {
-                document.getElementById('btn-mode-live').classList.add('active');
-                document.getElementById('live-controls').style.display = 'flex';
-                appendAlert('已切換至「模擬實時看盤模式」。', 'info');
-            }
-            
-            // Clear chart cache
-            clearCharts();
+            tbody.innerHTML = filtered.slice(0, 25).map(ob => {
+                const dirHtml = ob.ob_type === 'BULLISH'
+                    ? '<span style="color:var(--neon-cyan); font-weight:700;">多方</span>'
+                    : '<span style="color:var(--neon-pink); font-weight:700;">空方</span>';
+                let statusHtml = '<span style="color:var(--text-secondary);">待回測</span>';
+                if (ob.used) statusHtml = '<span style="color:#64748b;">已觸發</span>';
+                else if (ob.touching) statusHtml = '<span style="color:var(--neon-gold); font-weight:700;">🔥 觸及中</span>';
+                return `
+                    <tr>
+                        <td><span class="ob-badge tf-${ob.tf}">${ob.tf.toUpperCase()}</span></td>
+                        <td>${dirHtml}</td>
+                        <td>${ob.bottom.toFixed(0)} - ${ob.top.toFixed(0)}</td>
+                        <td style="color:#fff; font-weight:700;">${ob.mid.toFixed(1)}</td>
+                        <td>${ob.dist_pts.toFixed(1)}</td>
+                        <td>${statusHtml}</td>
+                    </tr>
+                `;
+            }).join('');
         }
 
-        // Clear all charts and reset lists
+        // =========================================================================
+        // 7. Paper Trading Engine (Matches ob_radar_backtest.py Economics)
+        // =========================================================================
+        function showSignalDialog(sig) {
+            pendingSignalPlan = sig;
+            document.getElementById('diag-title').textContent = `🎯 ${sig.strategy_label} 正式訊號`;
+            document.getElementById('diag-strategy').textContent = `${sig.signal_label} (${sig.is_primary ? '主模式' : '副雷達'})`;
+            const dirEl = document.getElementById('diag-dir');
+            dirEl.textContent = sig.is_long ? '做多 (Long)' : '做空 (Short)';
+            dirEl.style.color = sig.is_long ? 'var(--success)' : 'var(--neon-pink)';
+            document.getElementById('diag-zone').textContent = sig.ob_zone || '--';
+            document.getElementById('diag-entry').textContent = sig.entry_price;
+            document.getElementById('diag-sl').textContent = sig.sl_price;
+            document.getElementById('diag-tps').textContent = `${sig.tp1} (${sig.rr1}R) / ${sig.tp2} (${sig.rr2}R)`;
+            document.getElementById('diag-sizing').textContent = `${sig.lots} 口 (${sig.contract_type}) · 風險 NT$${Number(sig.risk_ntd).toLocaleString('zh-TW')}`;
+            document.getElementById('signal-dialog').style.display = 'flex';
+        }
+
+        window.dialogAccept = function() {
+            if (pendingSignalPlan) {
+                if (paperAccount.position) {
+                    alert('目前已有模擬持倉，請先平倉後再進場新單！');
+                    return;
+                }
+                openPaperPosition(pendingSignalPlan, false);
+            }
+            document.getElementById('signal-dialog').style.display = 'none';
+            pendingSignalPlan = null;
+        };
+
+        window.dialogIgnore = function() {
+            document.getElementById('signal-dialog').style.display = 'none';
+            pendingSignalPlan = null;
+        };
+
+        function openPaperPosition(sig, isAuto) {
+            const spec = CONTRACT_SPECS[radarParams.contract_type] || CONTRACT_SPECS.MTX;
+            const slip = Math.max(0, Number(radarParams.slippage_ticks || 0));
+            const isLong = !!sig.is_long;
+            const rawEntry = Number(sig.entry_price);
+            const entryEff = isLong ? (rawEntry + slip) : (rawEntry - slip);
+            const lots = Math.max(1, Number(sig.lots || 1));
+
+            const entryFee = spec.feePerSide * lots;
+            const entryTax = entryEff * spec.pointValue * lots * spec.taxRate;
+            const entryCost = entryFee + entryTax;
+            paperAccount.capital -= entryCost;
+
+            const entryTime = currentTickTimeStr || sig.bar_time;
+            paperAccount.position = {
+                strategy: sig.strategy,
+                signalLabel: sig.signal_label,
+                direction: isLong ? 'Long' : 'Short',
+                isLong,
+                contractType: radarParams.contract_type,
+                pointValue: spec.pointValue,
+                feePerSide: spec.feePerSide,
+                taxRate: spec.taxRate,
+                slip,
+                lots,
+                remLots: lots,
+                entryTime,
+                entrySessionKey: getSessionKey(entryTime),
+                entryEff,
+                initSl: Number(sig.sl_price),
+                currSl: Number(sig.sl_price),
+                riskPts: Number(sig.risk_pts),
+                tp1: Number(sig.tp1),
+                tp2: Number(sig.tp2),
+                exitMode: radarParams.exit_mode,
+                breakevenRr: Number(radarParams.breakeven_rr || 0),
+                tp1Done: false,
+                tp1Lots: 0,
+                tp1Eff: 0,
+                tp1Cost: 0,
+                beActive: false,
+                entryCost,
+                realizedNet: -entryCost,
+                justOpened: true,
+            };
+
+            appendAlert(
+                `${isAuto ? '🤖 [自動跟單]' : '✅ [模擬進場]'} ${sig.signal_label} ${isLong ? '買進' : '賣出'} ${lots}口 @ ${entryEff.toFixed(1)} | SL ${sig.sl_price}`,
+                isLong ? 'success' : 'danger',
+                entryTime
+            );
+            updatePaperPositionUI(currentPrice || entryEff);
+            updatePaperAccountUI();
+            updatePositionLinesOnCharts();
+        }
+
+        function finalizePaperPosition(exitPrice, reasonLabel, exitTime) {
+            const pos = paperAccount.position;
+            if (!pos) return;
+
+            const closedLots = pos.remLots;
+            const effExit = pos.isLong ? (exitPrice - pos.slip) : (exitPrice + pos.slip);
+            const pts = pos.isLong ? (effExit - pos.entryEff) : (pos.entryEff - effExit);
+            const grossFinal = pts * pos.pointValue * closedLots;
+            const feeFinal = pos.feePerSide * closedLots;
+            const taxFinal = effExit * pos.pointValue * closedLots * pos.taxRate;
+            const netFinal = grossFinal - feeFinal - taxFinal;
+
+            const totalNet = pos.realizedNet + netFinal;
+            paperAccount.capital += netFinal;
+
+            const avgExit = (pos.tp1Done && pos.tp1Lots > 0)
+                ? (pos.tp1Eff * pos.tp1Lots + effExit * closedLots) / pos.lots
+                : effExit;
+
+            paperAccount.trades.unshift({
+                entryTime: pos.entryTime,
+                exitTime: exitTime || currentTickTimeStr || '--',
+                direction: pos.direction,
+                signalLabel: pos.signalLabel,
+                lots: pos.lots,
+                entryPrice: pos.entryEff,
+                exitPrice: avgExit,
+                reason: reasonLabel,
+                netPnl: totalNet,
+            });
+
+            appendAlert(
+                `🏁 [模擬平倉 · ${reasonLabel}] ${pos.signalLabel} ${pos.lots}口 | 均出 ${avgExit.toFixed(1)} | 淨損益 ${totalNet >= 0 ? '+' : ''}${Math.round(totalNet).toLocaleString('zh-TW')} 元`,
+                totalNet >= 0 ? 'success' : 'danger',
+                exitTime
+            );
+
+            paperAccount.position = null;
+            updatePaperPositionUI(null);
+            updatePaperAccountUI();
+            renderTradeLog();
+            updatePositionLinesOnCharts();
+        }
+
+        function evaluatePaperPosition(price, barHigh, barLow, tickTimeStr, obRadar) {
+            const pos = paperAccount.position;
+            if (!pos) return;
+            if (pos.justOpened) {
+                pos.justOpened = false;
+                updatePaperPositionUI(price);
+                return;
+            }
+
+            // 1. Conservative check order: SL checked first
+            const slHit = pos.isLong ? (barLow <= pos.currSl) : (barHigh >= pos.currSl);
+            if (slHit) {
+                const reason = pos.beActive ? 'BE 保本平倉' : '止損出場';
+                finalizePaperPosition(pos.currSl, reason, tickTimeStr);
+                return;
+            }
+
+            // 2. Non-split BE trigger
+            if (pos.exitMode !== 'split_tp' && pos.breakevenRr > 0 && !pos.beActive) {
+                const beTrigger = pos.isLong
+                    ? pos.entryEff + pos.breakevenRr * pos.riskPts
+                    : pos.entryEff - pos.breakevenRr * pos.riskPts;
+                if ((pos.isLong && barHigh >= beTrigger) || (!pos.isLong && barLow <= beTrigger)) {
+                    pos.currSl = pos.entryEff;
+                    pos.beActive = true;
+                    appendAlert(`🛡️ [移動保本] ${pos.signalLabel} 達 ${pos.breakevenRr}R，止損移至進場價 ${pos.entryEff.toFixed(1)}`, 'info', tickTimeStr);
+                    updatePositionLinesOnCharts();
+                }
+            }
+
+            // 3. TP checks
+            if (pos.exitMode === 'tp1_only') {
+                if ((pos.isLong && barHigh >= pos.tp1) || (!pos.isLong && barLow <= pos.tp1)) {
+                    finalizePaperPosition(pos.tp1, 'TP1 全平', tickTimeStr);
+                    return;
+                }
+            } else if (pos.exitMode === 'tp2_only') {
+                if ((pos.isLong && barHigh >= pos.tp2) || (!pos.isLong && barLow <= pos.tp2)) {
+                    finalizePaperPosition(pos.tp2, 'TP2 達標', tickTimeStr);
+                    return;
+                }
+            } else {
+                // split_tp
+                if (!pos.tp1Done) {
+                    if ((pos.isLong && barHigh >= pos.tp1) || (!pos.isLong && barLow <= pos.tp1)) {
+                        const closeHalf = Math.floor(pos.lots / 2);
+                        if (closeHalf <= 0 || pos.remLots <= 1) {
+                            finalizePaperPosition(pos.tp1, 'TP1 全平', tickTimeStr);
+                            return;
+                        }
+                        const effTp1 = pos.isLong ? (pos.tp1 - pos.slip) : (pos.tp1 + pos.slip);
+                        const pts1 = pos.isLong ? (effTp1 - pos.entryEff) : (pos.entryEff - effTp1);
+                        const gross1 = pts1 * pos.pointValue * closeHalf;
+                        const fee1 = pos.feePerSide * closeHalf;
+                        const tax1 = effTp1 * pos.pointValue * closeHalf * pos.taxRate;
+                        const net1 = gross1 - fee1 - tax1;
+
+                        paperAccount.capital += net1;
+                        pos.realizedNet += net1;
+                        pos.tp1Cost += (fee1 + tax1);
+                        pos.tp1Done = true;
+                        pos.tp1Lots = closeHalf;
+                        pos.tp1Eff = effTp1;
+                        pos.remLots -= closeHalf;
+                        pos.currSl = pos.entryEff;
+                        pos.beActive = true;
+
+                        appendAlert(
+                            `💰 [TP1 減碼保本] ${pos.signalLabel} 先平 ${closeHalf}口 @ ${effTp1.toFixed(1)} (+${Math.round(net1).toLocaleString('zh-TW')}元)，剩餘 ${pos.remLots}口移至保本 ${pos.entryEff.toFixed(1)}`,
+                            'gold',
+                            tickTimeStr
+                        );
+                        updatePositionLinesOnCharts();
+                        updatePaperAccountUI();
+                    }
+                } else {
+                    if ((pos.isLong && barHigh >= pos.tp2) || (!pos.isLong && barLow <= pos.tp2)) {
+                        finalizePaperPosition(pos.tp2, 'TP1+TP2 達標', tickTimeStr);
+                        return;
+                    }
+                }
+            }
+
+            // 4. Day-trade session force close
+            if (radarParams.holding_mode === 'day_trade' && obRadar) {
+                const currSessKey = getSessionKey(tickTimeStr);
+                if (currSessKey !== pos.entrySessionKey || obRadar.is_session_close) {
+                    const reason = pos.tp1Done ? 'TP1+當沖強平' : '當沖強平';
+                    finalizePaperPosition(price, reason, tickTimeStr);
+                    return;
+                }
+            }
+
+            updatePaperPositionUI(price);
+        }
+
+        function updatePaperPositionUI(markPrice) {
+            const pos = paperAccount.position;
+            const exitBtn = document.getElementById('btn-market-exit');
+            if (!pos) {
+                document.getElementById('pos-side').textContent = '無持倉';
+                document.getElementById('pos-side').style.color = 'var(--text-secondary)';
+                document.getElementById('pos-avg-price').textContent = '--';
+                document.getElementById('pos-lots').textContent = '--';
+                document.getElementById('pos-sl').textContent = '--';
+                document.getElementById('pos-tp').textContent = '--';
+                document.getElementById('pos-pnl').textContent = '--';
+                document.getElementById('pos-pnl').style.color = 'var(--text-secondary)';
+                exitBtn.disabled = true;
+                return;
+            }
+
+            exitBtn.disabled = false;
+            const sideEl = document.getElementById('pos-side');
+            sideEl.textContent = `${pos.isLong ? '做多' : '做空'} · ${pos.signalLabel}`;
+            sideEl.style.color = pos.isLong ? 'var(--success)' : 'var(--neon-pink)';
+            document.getElementById('pos-avg-price').textContent = pos.entryEff.toFixed(1);
+            document.getElementById('pos-lots').textContent = `${pos.remLots} / ${pos.lots}口`;
+            document.getElementById('pos-sl').textContent = `${pos.currSl.toFixed(1)}${pos.beActive ? ' 🛡️BE' : ''}`;
+            document.getElementById('pos-tp').textContent = `${pos.tp1.toFixed(0)}${pos.tp1Done ? '✅' : ''} / ${pos.tp2.toFixed(0)}`;
+
+            const px = markPrice || pos.entryEff;
+            const pts = pos.isLong ? (px - pos.entryEff) : (pos.entryEff - px);
+            const openNetEst = pts * pos.pointValue * pos.remLots;
+            const totalEst = pos.realizedNet + openNetEst;
+            const pnlEl = document.getElementById('pos-pnl');
+            pnlEl.textContent = `${totalEst >= 0 ? '+' : ''}${Math.round(totalEst).toLocaleString('zh-TW')} 元`;
+            pnlEl.style.color = totalEst >= 0 ? 'var(--success)' : 'var(--neon-pink)';
+        }
+
+        function updatePaperAccountUI() {
+            const net = paperAccount.capital - paperAccount.initialCapital;
+            const total = paperAccount.trades.length;
+            const wins = paperAccount.trades.filter(t => t.netPnl > 0).length;
+            const wr = total > 0 ? (wins / total * 100) : 0;
+
+            document.getElementById('acct-equity').textContent = Math.round(paperAccount.capital).toLocaleString('zh-TW');
+            const pnlEl = document.getElementById('acct-pnl');
+            pnlEl.textContent = `${net >= 0 ? '+' : ''}${Math.round(net).toLocaleString('zh-TW')}`;
+            pnlEl.style.color = net >= 0 ? 'var(--success)' : 'var(--neon-pink)';
+            document.getElementById('acct-winrate').textContent = `${wr.toFixed(1)}%`;
+            document.getElementById('acct-trades').textContent = String(total);
+        }
+
+        function renderTradeLog() {
+            const tbody = document.getElementById('trade-log-body');
+            if (!paperAccount.trades.length) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--text-secondary); padding:1rem;">尚無模擬交易紀錄</td></tr>';
+                return;
+            }
+            tbody.innerHTML = paperAccount.trades.map(t => {
+                const isWin = t.netPnl > 0;
+                const pnlColor = isWin ? 'var(--success)' : 'var(--neon-pink)';
+                const dirColor = t.direction === 'Long' ? 'var(--neon-cyan)' : 'var(--neon-pink)';
+                const shortT = s => String(s || '').slice(11, 16) || s;
+                return `
+                    <tr>
+                        <td>${shortT(t.entryTime)}</td>
+                        <td style="color:${dirColor}; font-weight:700;">${t.direction === 'Long' ? '多' : '空'} · ${t.signalLabel}</td>
+                        <td>${t.lots}</td>
+                        <td>${t.entryPrice.toFixed(1)}</td>
+                        <td>${t.exitPrice.toFixed(1)}</td>
+                        <td>${t.reason}</td>
+                        <td style="color:${pnlColor}; font-weight:700;">${t.netPnl >= 0 ? '+' : ''}${Math.round(t.netPnl).toLocaleString('zh-TW')}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        window.marketExit = function() {
+            if (!paperAccount.position) return;
+            const px = currentPrice || paperAccount.position.entryEff;
+            finalizePaperPosition(px, '手動市價平倉', currentTickTimeStr || '--');
+        };
+
+        window.resetPaperAccount = function() {
+            if (paperAccount.position && !confirm('目前仍有未平倉部位，確定重置模擬帳戶嗎？')) return;
+            paperAccount = {
+                initialCapital: radarParams.initial_capital,
+                capital: radarParams.initial_capital,
+                trades: [],
+                position: null,
+            };
+            updatePaperPositionUI(null);
+            updatePaperAccountUI();
+            renderTradeLog();
+            updatePositionLinesOnCharts();
+            appendAlert('🔄 模擬交易帳戶已重置。', 'info');
+        };
+
+        // =========================================================================
+        // 8. Controls, Quick Toggles & Settings Modal
+        // =========================================================================
+        window.onQuickStrategyChange = function() {
+            radarParams.primary_strategy = document.getElementById('quick-primary-strategy').value;
+            radarParams.direction = document.getElementById('quick-direction').value;
+            if (!radarParams.enabled_strategies.includes(radarParams.primary_strategy)) {
+                radarParams.enabled_strategies.push(radarParams.primary_strategy);
+            }
+            savePreferences();
+            syncQuickControlsFromState();
+            sendParamsToBackend();
+        };
+
+        window.toggleEnabledModel = function(modelKey) {
+            const idx = radarParams.enabled_strategies.indexOf(modelKey);
+            if (idx !== -1) {
+                if (radarParams.enabled_strategies.length === 1) {
+                    alert('至少須保持一個雷達模型為啟用狀態！');
+                    return;
+                }
+                radarParams.enabled_strategies.splice(idx, 1);
+            } else {
+                radarParams.enabled_strategies.push(modelKey);
+            }
+            savePreferences();
+            syncQuickControlsFromState();
+            sendParamsToBackend();
+        };
+
+        window.toggleDailyTrendQuick = function() {
+            radarParams.use_daily_trend_filter = !radarParams.use_daily_trend_filter;
+            savePreferences();
+            syncQuickControlsFromState();
+            sendParamsToBackend();
+            if (latestObRadar) {
+                latestObRadar.d1_trend.filter_enabled = radarParams.use_daily_trend_filter;
+                applyObRadarState(latestObRadar, false);
+            }
+        };
+
+        window.toggleAutoPaperTrade = function() {
+            autoPaperTrade = !autoPaperTrade;
+            savePreferences();
+            syncQuickControlsFromState();
+            appendAlert(`🤖 自動跟單主模式已${autoPaperTrade ? '開啟' : '關閉'} (${STRATEGY_NAMES[radarParams.primary_strategy]})`, 'info');
+        };
+
+        window.openSettingsModal = function() {
+            document.getElementById('cfg-contract').value = radarParams.contract_type;
+            document.getElementById('cfg-session').value = radarParams.session_filter;
+            document.getElementById('cfg-grade').value = radarParams.grade_filter;
+            document.getElementById('cfg-pa-filter').value = radarParams.pa_filter;
+            document.getElementById('cfg-sl-atr').value = radarParams.sl_atr_mult;
+            document.getElementById('cfg-lookback').value = radarParams.right_confirm_lookback;
+            document.getElementById('cfg-ob-tf').value = radarParams.monitor_tf;
+            document.getElementById('cfg-swing').value = radarParams.swing_window;
+            document.getElementById('cfg-min-fvg').value = radarParams.min_fvg_points;
+            document.getElementById('cfg-exit-mode').value = radarParams.exit_mode;
+            document.getElementById('cfg-be-rr').value = radarParams.breakeven_rr;
+            document.getElementById('cfg-tp1-rr').value = radarParams.rr1 ?? '';
+            document.getElementById('cfg-tp2-rr').value = radarParams.rr2 ?? '';
+            document.getElementById('cfg-holding').value = radarParams.holding_mode;
+            document.getElementById('cfg-slippage').value = radarParams.slippage_ticks;
+            document.getElementById('cfg-balance').value = radarParams.initial_capital;
+            document.getElementById('cfg-risk').value = radarParams.risk_pct;
+            document.getElementById('cfg-max-lots').value = radarParams.max_lots;
+            syncModalExitControls();
+            document.getElementById('settings-modal').style.display = 'flex';
+        };
+
+        window.closeSettingsModal = function() {
+            document.getElementById('settings-modal').style.display = 'none';
+        };
+
+        window.syncModalExitControls = function() {
+            const mode = document.getElementById('cfg-exit-mode').value;
+            document.getElementById('cfg-be-wrap').style.display = mode === 'split_tp' ? 'none' : 'flex';
+        };
+
+        window.applySettingsFromModal = function() {
+            const tp1Raw = document.getElementById('cfg-tp1-rr').value.trim();
+            const tp2Raw = document.getElementById('cfg-tp2-rr').value.trim();
+            radarParams.contract_type = document.getElementById('cfg-contract').value;
+            radarParams.session_filter = document.getElementById('cfg-session').value;
+            radarParams.grade_filter = document.getElementById('cfg-grade').value;
+            radarParams.pa_filter = document.getElementById('cfg-pa-filter').value;
+            radarParams.sl_atr_mult = parseFloat(document.getElementById('cfg-sl-atr').value || '0.8');
+            radarParams.right_confirm_lookback = parseInt(document.getElementById('cfg-lookback').value || '6', 10);
+            radarParams.monitor_tf = document.getElementById('cfg-ob-tf').value;
+            radarParams.swing_window = parseInt(document.getElementById('cfg-swing').value || '3', 10);
+            radarParams.min_fvg_points = parseFloat(document.getElementById('cfg-min-fvg').value || '2.0');
+            radarParams.exit_mode = document.getElementById('cfg-exit-mode').value;
+            radarParams.breakeven_rr = parseFloat(document.getElementById('cfg-be-rr').value || '0');
+            radarParams.rr1 = tp1Raw ? parseFloat(tp1Raw) : null;
+            radarParams.rr2 = tp2Raw ? parseFloat(tp2Raw) : null;
+            radarParams.holding_mode = document.getElementById('cfg-holding').value;
+            radarParams.slippage_ticks = parseFloat(document.getElementById('cfg-slippage').value || '0');
+            radarParams.initial_capital = parseFloat(document.getElementById('cfg-balance').value || '1000000');
+            radarParams.risk_pct = parseFloat(document.getElementById('cfg-risk').value || '1.0');
+            radarParams.max_lots = parseInt(document.getElementById('cfg-max-lots').value || '2', 10);
+
+            if (!paperAccount.position && paperAccount.trades.length === 0) {
+                paperAccount.initialCapital = radarParams.initial_capital;
+                paperAccount.capital = radarParams.initial_capital;
+                updatePaperAccountUI();
+            }
+
+            savePreferences();
+            syncQuickControlsFromState();
+            sendParamsToBackend();
+            closeSettingsModal();
+            appendAlert('⚙️ 策略與風控設定已儲存並同步至回測偏好。', 'success');
+        };
+
+        // =========================================================================
+        // 9. Mode Switching & Playback Controls
+        // =========================================================================
+        window.switchMode = function(mode) {
+            if (isReplaying || isSimulating || isRealStreaming) {
+                alert('請先停止當前運作的行情重播或實盤看盤，再進行模式切換！');
+                return;
+            }
+            activeMode = mode;
+            document.getElementById('btn-mode-replay').classList.toggle('active', mode === 'replay');
+            document.getElementById('btn-mode-live').classList.toggle('active', mode === 'live');
+            document.getElementById('replay-controls').style.display = mode === 'replay' ? 'flex' : 'none';
+            document.getElementById('live-controls').style.display = mode === 'live' ? 'flex' : 'none';
+            clearCharts();
+            appendAlert(`已切換至「${mode === 'replay' ? '歷史行情重播' : '模擬與實盤看盤'}」。`, 'info');
+        };
+
         function clearCharts() {
             chartKeys.forEach(key => {
                 candleDataCache[key] = [];
-                activePriceLines[key].forEach(line => seriesList[key].removePriceLine(line));
-                activePriceLines[key] = [];
+                clearPriceLines(indicatorPriceLines, key);
+                clearPriceLines(positionPriceLines, key);
                 seriesList[key].setData([]);
                 seriesList[key].setMarkers([]);
                 document.getElementById(`price-lbl-${key}`).textContent = '--';
             });
+            if (ema20Series60k) {
+                ema20Cache60k = [];
+                ema20Series60k.setData([]);
+            }
+            paMarkers5kMap.clear();
+            signalMarkers5kMap.clear();
+            preAlertDedupe.clear();
+            latestActiveObs = [];
+            renderActiveObTable();
+            document.getElementById('hud-prealert').classList.remove('active');
         }
 
-        // Replay controls
+        function resetPlayButtons() {
+            isReplaying = false;
+            isSimulating = false;
+            isRealStreaming = false;
+            document.getElementById('btn-play').disabled = false;
+            document.getElementById('btn-play').textContent = '🚀 啟動重播';
+            document.getElementById('btn-stop').disabled = true;
+            document.getElementById('replay-date').disabled = false;
+            document.getElementById('replay-speed').disabled = false;
+
+            document.getElementById('btn-play-live').disabled = false;
+            document.getElementById('btn-play-live').textContent = '🚀 啟動模擬看盤';
+            document.getElementById('btn-play-real-live').disabled = false;
+            document.getElementById('btn-play-real-live').textContent = '🟢 啟動 Shioaji 實盤';
+            document.getElementById('btn-stop-live').disabled = true;
+        }
+
         window.controlPlay = function() {
             if (!ws || ws.readyState !== WebSocket.OPEN) {
-                alert("WebSocket 未連線，請稍候重試。");
+                alert('WebSocket 未連線，請稍候重試。');
                 return;
             }
-            
+            clearCharts();
+            sendParamsToBackend();
             const date = document.getElementById('replay-date').value;
             const speed = parseFloat(document.getElementById('replay-speed').value);
-            
-            // Clear old charts first
-            clearCharts();
-            
-            ws.send(JSON.stringify({
-                action: "start_replay",
-                date: date,
-                speed: speed
-            }));
-            
+            ws.send(JSON.stringify({ action: 'start_replay', date, speed }));
+
             isReplaying = true;
             document.getElementById('btn-play').disabled = true;
             document.getElementById('btn-play').textContent = '⏳ 重播中...';
             document.getElementById('btn-stop').disabled = false;
             document.getElementById('replay-date').disabled = true;
             document.getElementById('replay-speed').disabled = true;
-        }
+        };
 
         window.controlStop = function() {
             if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ action: "stop_replay" }));
+                ws.send(JSON.stringify({ action: 'stop_replay' }));
             }
-            
-            isReplaying = false;
-            document.getElementById('btn-play').disabled = false;
-            document.getElementById('btn-play').textContent = '🚀 啟動行情重播';
-            document.getElementById('btn-stop').disabled = true;
-            document.getElementById('replay-date').disabled = false;
-            document.getElementById('replay-speed').disabled = false;
-            
-            appendAlert('重播任務已主動終止。', 'danger');
-        }
+            resetPlayButtons();
+            appendAlert('重播任務已主動停止。', 'danger');
+        };
 
-        // Simulated Live controls
         window.controlLiveStart = function() {
             if (!ws || ws.readyState !== WebSocket.OPEN) {
-                alert("WebSocket 未連線，請稍候重試。");
+                alert('WebSocket 未連線，請稍候重試。');
                 return;
             }
-            
             clearCharts();
-            
-            ws.send(JSON.stringify({ action: "start_sim_live" }));
-            
+            sendParamsToBackend();
+            ws.send(JSON.stringify({ action: 'start_sim_live' }));
             isSimulating = true;
             document.getElementById('btn-play-live').disabled = true;
             document.getElementById('btn-play-live').textContent = '⏳ 實時模擬中...';
             document.getElementById('btn-play-real-live').disabled = true;
             document.getElementById('btn-stop-live').disabled = false;
-        }
+        };
 
         window.controlRealLiveStart = function() {
             if (!ws || ws.readyState !== WebSocket.OPEN) {
-                alert("WebSocket 未連線，請稍候重試。");
+                alert('WebSocket 未連線，請稍候重試。');
                 return;
             }
-            
             clearCharts();
-            
-            ws.send(JSON.stringify({ action: "start_real_live" }));
-            
+            sendParamsToBackend();
+            ws.send(JSON.stringify({ action: 'start_real_live' }));
             isRealStreaming = true;
             document.getElementById('btn-play-live').disabled = true;
             document.getElementById('btn-play-real-live').disabled = true;
             document.getElementById('btn-play-real-live').textContent = '🟢 實盤傳輸中...';
             document.getElementById('btn-stop-live').disabled = false;
-        }
+        };
 
         window.controlLiveStop = function() {
             if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ action: "stop_replay" })); // 後端會同時取消重播、模擬與實盤
+                ws.send(JSON.stringify({ action: 'stop_replay' }));
             }
-            
-            isSimulating = false;
-            isRealStreaming = false;
-            
-            document.getElementById('btn-play-live').disabled = false;
-            document.getElementById('btn-play-live').textContent = '🚀 啟動模擬看盤';
-            document.getElementById('btn-play-real-live').disabled = false;
-            document.getElementById('btn-play-real-live').textContent = '🟢 啟動 Shioaji 實盤';
-            document.getElementById('btn-stop-live').disabled = true;
-            
-            appendAlert('行情接收已主動停止。', 'danger');
-        }
+            resetPlayButtons();
+            appendAlert('即時行情接收已停止。', 'danger');
+        };
 
-        // Add dynamic notification alerts to alert wall
+        // =========================================================================
+        // 10. Alert Wall & Init
+        // =========================================================================
         function appendAlert(message, type = 'info', rawTime = null) {
             const wall = document.getElementById('alert-wall');
-            let displayTime = new Date().toTimeString().split(' ')[0]; // 預設為本地時間
-            let sessionPrefix = "";
-            
+            let displayTime = new Date().toTimeString().split(' ')[0];
+            let sessionPrefix = '';
             if (rawTime) {
-                const parts = rawTime.split(' ');
-                if (parts.length >= 2) {
-                    displayTime = parts[1]; // 使用台北 K 線時間
-                }
+                const parts = String(rawTime).split(' ');
+                if (parts.length >= 2) displayTime = parts[1];
                 sessionPrefix = getTaiwanSessionLabel(rawTime);
             }
-            
-            let sessionHtml = "";
-            if (sessionPrefix === "[日盤]") {
-                sessionHtml = `<span class="session-tag day">${sessionPrefix}</span>`;
-            } else if (sessionPrefix === "[夜盤]") {
-                sessionHtml = `<span class="session-tag night">${sessionPrefix}</span>`;
-            }
-            
+            let sessionHtml = '';
+            if (sessionPrefix === '[日盤]') sessionHtml = '<span class="session-tag day">[日盤]</span>';
+            else if (sessionPrefix === '[夜盤]') sessionHtml = '<span class="session-tag night">[夜盤]</span>';
+
             const line = document.createElement('div');
             line.className = 'alert-line';
-            line.innerHTML = `
-                <span class="alert-time">[${displayTime}]</span>
-                ${sessionHtml}
-                <span class="alert-msg ${type}">${message}</span>
-            `;
-            
+            line.innerHTML = `<span class="alert-time">[${displayTime}]</span>${sessionHtml}<span class="alert-msg ${type}">${message}</span>`;
             wall.appendChild(line);
+            while (wall.children.length > 200) wall.removeChild(wall.firstChild);
             wall.scrollTop = wall.scrollHeight;
         }
 
-        // App Init on window load
-        window.onload = () => {
+        window.clearAlertWall = function() {
+            document.getElementById('alert-wall').innerHTML = '';
+        };
+
+        window.onload = async () => {
             initCharts();
+            loadPreferences();
+            await loadHistoryMetaDateBounds();
             connectWS();
         };
     </script>

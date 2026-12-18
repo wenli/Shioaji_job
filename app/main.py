@@ -15,15 +15,29 @@ from pathlib import Path
 import download_futures_data as dfd
 import scheduler_manager as sm
 import sqlite3
+from typing import Optional
 from app.strategy.orb_filters import FilterConfig
+from app import history_service
+from app.strategy import ob_radar_backtest as ob_radar
+from app.realtime.ob_radar_live import (
+    OBRadarLiveEngine,
+    OBRadarLiveParams,
+    load_warmup_datasets,
+    merge_warmup_and_live,
+)
 
-def get_db_connection() -> sqlite3.Connection:
-    """Helper to connect to the database (configured via DB_NAME in .env or fallback)."""
+def get_db_path() -> str:
+    """Return configured database path (configured via DB_NAME in .env or fallback)."""
     db_path = dfd.DB_NAME
     if not os.path.exists(db_path):
         fallback_path = r"C:\Intel\TW_Stock_K-Line_Chart\SK.db"
         if os.path.exists(fallback_path):
             db_path = fallback_path
+    return db_path
+
+def get_db_connection() -> sqlite3.Connection:
+    """Helper to connect to the database (configured via DB_NAME in .env or fallback)."""
+    db_path = get_db_path()
     
     # Ensure directory exists if needed
     path_obj = Path(db_path)
@@ -147,6 +161,12 @@ class BacktestRequest(BaseModel):
     strategies: List[str] = ["unicorn_model", "silver_bullet"]
     session_filter: str = "both"
     tp_mode: str = "rr"
+    entry_mode: str = "limit_pullback"
+    limit_wait_bars: int = 15
+    max_lots: int = 2
+    force_min_lot: bool = True
+    slippage_ticks: float = 0.0
+    close_at_session_end: bool = True
 
 class OptimizeRequest(BaseModel):
     start_date: Optional[str] = None
@@ -155,6 +175,18 @@ class OptimizeRequest(BaseModel):
     risk_pct: float = 0.01
     contract_type: str = "MTX"
     session_filter: str = "both"
+    strategy: str = "unicorn_model"
+    rr_list: Optional[List[float]] = None
+    min_sl_list: Optional[List[float]] = None
+    tp_mode_list: Optional[List[str]] = None
+    entry_mode_list: Optional[List[str]] = None
+    limit_wait_bars: int = 15
+    max_lots: int = 2
+    force_min_lot: bool = True
+    slippage_ticks: float = 0.0
+    close_at_session_end: bool = True
+    sort_by: str = "calmar"
+    min_trades: int = 3
 
 class ORBOptimizeRequest(BaseModel):
     start_date: Optional[str] = None
@@ -164,6 +196,34 @@ class ORBOptimizeRequest(BaseModel):
     contract_type: str = "MTX"
     session_filter: str = "both"
     force_min_lot: bool = True
+    probe_list: Optional[List[int]] = None
+    rr_list: Optional[List[float]] = None
+    vol_spike_list: Optional[List[float]] = None
+    momentum_list: Optional[List[float]] = None
+    sl_mode_list: Optional[List[str]] = None
+    vwap_list: Optional[List[bool]] = None
+    orb_breakout_ticks: int = 5
+    orb_atr_period: int = 14
+    orb_atr_multiplier: float = 1.5
+    min_sl_points: float = 20.0
+    fixed_sl_points: float = 30.0
+    max_lots: int = 0
+    slippage_ticks: float = 0.0
+    retry_after_filter_reject: bool = True
+    sort_by: str = "calmar"
+    min_trades: int = 5
+    enable_volume_spike: bool = True
+    vol_ma_period: int = 20
+    enable_momentum: bool = True
+    enable_over_extension: bool = True
+    over_ext_atr_mult: float = 2.0
+    over_ext_orb_mult: float = 1.5
+    enable_price_action: bool = False
+    min_body_ratio: float = 0.4
+    max_shadow_ratio: float = 0.5
+    enable_range_structure: bool = False
+    max_range_atr_mult: float = 2.5
+    min_range_atr_mult: float = 0.3
 
 class ORBBacktestRequest(BaseModel):
     start_date: Optional[str] = None
@@ -183,8 +243,11 @@ class ORBBacktestRequest(BaseModel):
     sl_mode: str = "bar_extreme"
     min_sl_points: float = 20.0
     fixed_sl_points: float = 30.0
+    max_lots: int = 0
+    slippage_ticks: float = 0.0
+    retry_after_filter_reject: bool = True
     
-    # 4 大過濾管道配置
+    # 6 大過濾管道配置
     enable_volume_spike: bool = True
     vol_ma_period: int = 20
     enable_momentum: bool = True
@@ -194,6 +257,12 @@ class ORBBacktestRequest(BaseModel):
     enable_over_extension: bool = True
     over_ext_atr_mult: float = 2.0
     over_ext_orb_mult: float = 1.5
+    enable_price_action: bool = False
+    min_body_ratio: float = 0.4
+    max_shadow_ratio: float = 0.5
+    enable_range_structure: bool = False
+    max_range_atr_mult: float = 2.5
+    min_range_atr_mult: float = 0.3
 
 @app.post("/api/backtest")
 def run_backtest(req: BacktestRequest):
@@ -234,11 +303,24 @@ def run_backtest(req: BacktestRequest):
                 rr_ratio=req.rr_ratio, 
                 min_sl=req.min_sl,
                 session_filter=req.session_filter,
-                tp_mode=req.tp_mode
+                tp_mode=req.tp_mode,
+                entry_mode=req.entry_mode,
+                limit_wait_bars=req.limit_wait_bars,
+                max_lots=req.max_lots,
+                force_min_lot=req.force_min_lot,
+                slippage_ticks=req.slippage_ticks,
+                close_at_session_end=req.close_at_session_end,
             )
             
             # 格式化權益曲線的 timestamp 為字串以便 JSON 序列化
-            formatted_curve = [{"time": str(pt["time"]), "equity": pt["equity"]} for pt in curve]
+            formatted_curve = [
+                {
+                    "time": str(pt["time"]),
+                    "equity": pt["equity"],
+                    "drawdown_pct": pt.get("drawdown_pct", 0.0),
+                }
+                for pt in curve
+            ]
             
             # 格式化交易流水中無法 JSON 序列化的 timestamp 為字串
             formatted_trades = []
@@ -250,7 +332,9 @@ def run_backtest(req: BacktestRequest):
                 
             results[strat] = {
                 "metrics": metrics,
-                "trades_count": len(trades)
+                "order_stats": metrics.get("order_stats", {}),
+                "breakdown": metrics.get("breakdown", {}),
+                "trades_count": len(trades),
             }
             curves[strat] = formatted_curve
             all_trades.extend(formatted_trades)
@@ -278,6 +362,9 @@ def run_backtest(req: BacktestRequest):
 @app.post("/api/backtest/optimize")
 def run_backtest_optimize(req: OptimizeRequest):
     try:
+        if req.strategy not in ("unicorn_model", "silver_bullet"):
+            raise HTTPException(status_code=400, detail="SMC 參數最佳化僅支援 unicorn_model 與 silver_bullet。")
+
         # 1. 載入資料
         df_1k, df_5k = tb.load_real_data(
             code='TXFR1', 
@@ -299,21 +386,127 @@ def run_backtest_optimize(req: OptimizeRequest):
             contract_type=req.contract_type,
             start_capital=req.start_capital,
             risk_pct=req.risk_pct,
-            session_filter=req.session_filter
+            session_filter=req.session_filter,
+            strategy_name=req.strategy,
+            rr_list=req.rr_list,
+            min_sl_list=req.min_sl_list,
+            tp_mode_list=req.tp_mode_list,
+            entry_mode_list=req.entry_mode_list,
+            limit_wait_bars=req.limit_wait_bars,
+            max_lots=req.max_lots,
+            force_min_lot=req.force_min_lot,
+            slippage_ticks=req.slippage_ticks,
+            close_at_session_end=req.close_at_session_end,
+            sort_by=req.sort_by,
+            min_trades=req.min_trades,
         )
         
         return {
             "success": True,
+            "strategy": req.strategy,
+            "total_evaluated": len(opt_results),
             "best_rr": best_rr,
             "best_sl": best_sl,
             "best_metrics": best_metrics,
             "opt_results": opt_results
         }
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except HTTPException:
         raise
     except Exception as e:
         logger.exception("參數優化執行失敗")
         raise HTTPException(status_code=500, detail=f"優化失敗: {str(e)}")
+
+
+# ==============================================================================
+# OB 觸及即時雷達 · 期貨 3 模型回測 API
+# ==============================================================================
+class OBRadarBacktestRequest(BaseModel):
+    code: str = "TXFR1"
+    contract_type: str = "MTX"
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    strategy: str = "resonance"
+    direction: str = "both"
+    session_filter: str = "both"
+    holding_mode: str = "day_trade"
+    max_hold_days: int = 5
+    initial_capital: float = 1_000_000.0
+    risk_pct: float = 1.0
+    max_lots: int = 2
+    slippage_ticks: float = 0.0
+    exit_mode: str = "split_tp"
+    rr1: Optional[float] = None
+    rr2: Optional[float] = None
+    breakeven_rr: float = 0.0
+    use_daily_trend_filter: bool = False
+    grade_filter: str = "S+_A"
+    pa_filter: str = "all"
+    sl_atr_mult: float = 0.8
+    monitor_tf: str = "all"
+    swing_window: int = 3
+    min_fvg_points: float = 2.0
+    right_confirm_lookback: int = 6
+
+    def to_config(self) -> ob_radar.OBRadarConfig:
+        return ob_radar.OBRadarConfig(
+            code=self.code,
+            contract_type=self.contract_type,
+            start_date=self.start_date,
+            end_date=self.end_date,
+            strategy=self.strategy,
+            direction=self.direction,
+            session_filter=self.session_filter,
+            holding_mode=self.holding_mode,
+            max_hold_days=self.max_hold_days,
+            initial_capital=self.initial_capital,
+            risk_pct=self.risk_pct,
+            max_lots=self.max_lots,
+            slippage_ticks=self.slippage_ticks,
+            exit_mode=self.exit_mode,
+            rr1=self.rr1,
+            rr2=self.rr2,
+            breakeven_rr=self.breakeven_rr,
+            use_daily_trend_filter=self.use_daily_trend_filter,
+            grade_filter=self.grade_filter,
+            pa_filter=self.pa_filter,
+            sl_atr_mult=self.sl_atr_mult,
+            monitor_tf=self.monitor_tf,
+            swing_window=self.swing_window,
+            min_fvg_points=self.min_fvg_points,
+            right_confirm_lookback=self.right_confirm_lookback,
+        )
+
+
+@app.post("/api/ob-radar/backtest")
+async def api_ob_radar_backtest(req: OBRadarBacktestRequest):
+    """執行單一模型 OB 觸及即時雷達期貨回測。"""
+    try:
+        cfg = req.to_config()
+        return ob_radar.run_ob_radar_backtest(cfg, db_path=get_db_path())
+    except FileNotFoundError as fnf:
+        raise HTTPException(status_code=404, detail=str(fnf))
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        logger.exception("OB 雷達回測失敗")
+        raise HTTPException(status_code=500, detail=f"OB 雷達回測失敗: {str(e)}")
+
+
+@app.post("/api/ob-radar/backtest/compare")
+async def api_ob_radar_backtest_compare(req: OBRadarBacktestRequest):
+    """一鍵對比三大 OB 雷達模型 (共用資料庫查詢與多時區 OB 偵測)。"""
+    try:
+        cfg = req.to_config()
+        return ob_radar.run_ob_radar_compare(cfg, db_path=get_db_path())
+    except FileNotFoundError as fnf:
+        raise HTTPException(status_code=404, detail=str(fnf))
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        logger.exception("OB 雷達三模式對比失敗")
+        raise HTTPException(status_code=500, detail=f"OB 雷達對比失敗: {str(e)}")
 
 @app.post("/api/backtest/orb/optimize")
 def run_orb_optimize(req: ORBOptimizeRequest):
@@ -327,6 +520,21 @@ def run_orb_optimize(req: ORBOptimizeRequest):
         if df_1k.empty:
             raise HTTPException(status_code=400, detail="所選日期區間無行情數據。")
             
+        base_filter_cfg = {
+            "enable_volume_spike": req.enable_volume_spike,
+            "vol_ma_period": req.vol_ma_period,
+            "enable_momentum": req.enable_momentum,
+            "enable_over_extension": req.enable_over_extension,
+            "over_ext_atr_mult": req.over_ext_atr_mult,
+            "over_ext_orb_mult": req.over_ext_orb_mult,
+            "enable_price_action": req.enable_price_action,
+            "min_body_ratio": req.min_body_ratio,
+            "max_shadow_ratio": req.max_shadow_ratio,
+            "enable_range_structure": req.enable_range_structure,
+            "max_range_atr_mult": req.max_range_atr_mult,
+            "min_range_atr_mult": req.min_range_atr_mult,
+        }
+
         # 2. 執行並行優化
         opt_results, json_path, md_path = tb.run_orb_parameter_optimization(
             df_1k,
@@ -334,7 +542,24 @@ def run_orb_optimize(req: ORBOptimizeRequest):
             start_capital=req.start_capital,
             risk_pct=req.risk_pct,
             session_filter=req.session_filter,
-            force_min_lot=req.force_min_lot
+            force_min_lot=req.force_min_lot,
+            probe_list=req.probe_list,
+            rr_list=req.rr_list,
+            vol_spike_list=req.vol_spike_list,
+            momentum_list=req.momentum_list,
+            sl_mode_list=req.sl_mode_list,
+            vwap_list=req.vwap_list,
+            breakout_ticks=req.orb_breakout_ticks,
+            orb_atr_period=req.orb_atr_period,
+            orb_atr_multiplier=req.orb_atr_multiplier,
+            min_sl_points=req.min_sl_points,
+            fixed_sl_points=req.fixed_sl_points,
+            max_lots=req.max_lots,
+            slippage_ticks=req.slippage_ticks,
+            retry_after_filter_reject=req.retry_after_filter_reject,
+            base_filter_config=base_filter_cfg,
+            sort_by=req.sort_by,
+            min_trades=req.min_trades,
         )
         
         # 取出最佳組合
@@ -342,6 +567,7 @@ def run_orb_optimize(req: ORBOptimizeRequest):
         
         return {
             "success": True,
+            "total_evaluated": len(opt_results),
             "best_combination": best_combination,
             "report_paths": {
                 "json": json_path,
@@ -349,6 +575,8 @@ def run_orb_optimize(req: ORBOptimizeRequest):
             },
             "opt_results": opt_results
         }
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except HTTPException:
         raise
     except Exception as e:
@@ -385,7 +613,13 @@ def run_orb_backtest(req: ORBBacktestRequest):
             enable_vwap=req.enable_vwap,
             enable_over_extension=req.enable_over_extension,
             over_ext_atr_mult=req.over_ext_atr_mult,
-            over_ext_orb_mult=req.over_ext_orb_mult
+            over_ext_orb_mult=req.over_ext_orb_mult,
+            enable_price_action=req.enable_price_action,
+            min_body_ratio=req.min_body_ratio,
+            max_shadow_ratio=req.max_shadow_ratio,
+            enable_range_structure=req.enable_range_structure,
+            max_range_atr_mult=req.max_range_atr_mult,
+            min_range_atr_mult=req.min_range_atr_mult,
         )
         
         # 3. 執行策略
@@ -402,11 +636,21 @@ def run_orb_backtest(req: ORBBacktestRequest):
             sl_mode=req.sl_mode,
             min_sl_points=req.min_sl_points,
             fixed_sl_points=req.fixed_sl_points,
-            filter_config=filter_cfg
+            filter_config=filter_cfg,
+            max_lots=req.max_lots,
+            slippage_ticks=req.slippage_ticks,
+            retry_after_filter_reject=req.retry_after_filter_reject,
         )
         
         # 格式化
-        formatted_curve = [{"time": str(pt["time"]), "equity": pt["equity"]} for pt in curve]
+        formatted_curve = [
+            {
+                "time": str(pt["time"]),
+                "equity": pt["equity"],
+                "drawdown_pct": pt.get("drawdown_pct", 0.0),
+            }
+            for pt in curve
+        ]
         formatted_trades = []
         for t in trades:
             t_copy = t.copy()
@@ -417,6 +661,8 @@ def run_orb_backtest(req: ORBBacktestRequest):
         return {
             "success": True,
             "metrics": metrics,
+            "filter_stats": metrics.get("filter_stats", {}),
+            "breakdown": metrics.get("breakdown", {}),
             "trades": formatted_trades,
             "curve": formatted_curve,
             "data_info": {
@@ -897,6 +1143,95 @@ async def get_order_block_ui():
     return "<h1>SMC Order Block UI (order_block_ui.html) not found.</h1>"
 
 
+@app.get("/orb_backtest", response_class=HTMLResponse)
+async def get_orb_backtest_ui():
+    """Serves the Dedicated Full-Width ORB Strategy Backtest & Optimizer Web UI."""
+    html_file = frontend_path / "orb_backtest_ui.html"
+    if html_file.exists():
+        return html_file.read_text(encoding="utf-8")
+    return "<h1>ORB Backtest UI (orb_backtest_ui.html) not found.</h1>"
+
+
+@app.get("/smc_backtest", response_class=HTMLResponse)
+async def get_smc_backtest_ui():
+    """Serves the Dedicated Full-Width SMC Strategy Backtest & Optimizer Web UI."""
+    html_file = frontend_path / "smc_backtest_ui.html"
+    if html_file.exists():
+        return html_file.read_text(encoding="utf-8")
+    return "<h1>SMC Backtest UI (smc_backtest_ui.html) not found.</h1>"
+
+
+# ==============================================================================
+# Historical Futures Data Explorer API & Page
+# ==============================================================================
+@app.get("/history", response_class=HTMLResponse)
+async def get_history_explorer():
+    """Serves the Historical Futures K-Line Explorer Web UI HTML."""
+    html_file = frontend_path / "history_explorer.html"
+    if html_file.exists():
+        return html_file.read_text(encoding="utf-8")
+    return "<h1>History Explorer (history_explorer.html) not found.</h1>"
+
+
+@app.get("/api/history/meta")
+def get_history_meta():
+    """Returns available futures contracts, timeframes, bar counts, and date bounds."""
+    conn = None
+    try:
+        conn = get_db_connection()
+        return {"success": True, **history_service.get_history_metadata(conn)}
+    except Exception as e:
+        logger.exception("讀取歷史資料中繼資訊失敗")
+        raise HTTPException(status_code=500, detail=f"讀取歷史中繼資訊失敗: {str(e)}")
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+@app.get("/api/history/kbars")
+def get_history_kbars(
+    code: str = "TXFR1",
+    timeframe: str = "5k",
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    session: str = "all",
+    include_ma: bool = True,
+    include_vwap: bool = False,
+    include_fvg: bool = False,
+    include_ob: bool = False,
+    include_orb: bool = False,
+    orb_minutes: int = 15,
+    limit: int = history_service.MAX_LIMIT,
+):
+    """Queries historical futures K-bars with session filtering and optional indicators."""
+    conn = None
+    try:
+        conn = get_db_connection()
+        return history_service.query_history_kbars(
+            conn=conn,
+            code=code,
+            timeframe=timeframe,
+            start_date=start_date,
+            end_date=end_date,
+            session=session,
+            include_ma=include_ma,
+            include_vwap=include_vwap,
+            include_fvg=include_fvg,
+            include_ob=include_ob,
+            include_orb=include_orb,
+            orb_minutes=orb_minutes,
+            limit=limit,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        logger.exception("查詢歷史 K 線失敗")
+        raise HTTPException(status_code=500, detail=f"查詢歷史 K 線失敗: {str(e)}")
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 # ==============================================================================
 # SMC 機構訂單塊 (Order Block) Backtest & Chart API
 # ==============================================================================
@@ -1039,6 +1374,35 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 active_replay_task = None
+active_worker_kind = None
+
+
+def _call_realtime_orb_status(df_1k: pd.DataFrame, orb_params: dict, is_forming_last_bar: bool = False) -> dict:
+    """安全轉發 orb_params 至 tb.calculate_realtime_orb_status。"""
+    allowed_keys = {
+        "orb_probe_minutes",
+        "orb_breakout_ticks",
+        "momentum_threshold",
+        "vol_spike_ratio",
+        "session_filter",
+        "orb_atr_period",
+        "orb_atr_multiplier",
+        "filter_config",
+        "rr_ratio",
+        "sl_mode",
+        "min_sl_points",
+        "fixed_sl_points",
+        "contract_type",
+        "start_capital",
+        "risk_pct",
+        "max_lots",
+        "force_min_lot",
+        "slippage_ticks",
+        "retry_after_filter_reject",
+    }
+    kwargs = {k: v for k, v in (orb_params or {}).items() if k in allowed_keys}
+    kwargs["is_forming_last_bar"] = is_forming_last_bar
+    return tb.calculate_realtime_orb_status(df_1k, **kwargs)
 
 class RealTimeQuoteStreamer:
     """
@@ -1059,11 +1423,44 @@ class RealTimeQuoteStreamer:
         self.orb_params = {
             "orb_probe_minutes": 15,
             "orb_breakout_ticks": 5,
-            "momentum_threshold": 0.0003,
-            "vol_spike_ratio": 1.2,
+            "momentum_threshold": 0.0005,
+            "vol_spike_ratio": 1.5,
+            "session_filter": "day",
             "orb_atr_period": 14,
-            "orb_atr_multiplier": 0.0
+            "orb_atr_multiplier": 1.5,
+            "rr_ratio": 3.0,
+            "sl_mode": "atr_dynamic",
+            "min_sl_points": 20.0,
+            "fixed_sl_points": 30.0,
+            "contract_type": "MTX",
+            "start_capital": 1_000_000.0,
+            "risk_pct": 0.01,
+            "max_lots": 2,
+            "force_min_lot": True,
+            "slippage_ticks": 0.0,
+            "retry_after_filter_reject": True,
+            "filter_config": {
+                "enable_volume_spike": True,
+                "vol_spike_ratio": 1.5,
+                "vol_ma_period": 20,
+                "enable_momentum": True,
+                "mom_day_pct": 0.0005,
+                "mom_night_pct": 0.0003,
+                "enable_vwap": True,
+                "enable_over_extension": True,
+                "over_ext_atr_mult": 2.0,
+                "over_ext_orb_mult": 1.5,
+                "enable_price_action": False,
+                "min_body_ratio": 0.4,
+                "max_shadow_ratio": 0.5,
+                "enable_range_structure": False,
+                "min_range_atr_mult": 0.3,
+                "max_range_atr_mult": 2.5,
+            },
         }
+        self.ob_radar_params = OBRadarLiveParams()
+        self.ob_radar_params_version = 0
+        self.ob_radar_engine = OBRadarLiveEngine(self.ob_radar_params)
 
     def start_stream(self, api) -> bool:
         if self.is_active:
@@ -1094,6 +1491,10 @@ class RealTimeQuoteStreamer:
             self.df_1k_real['datetime'] = pd.to_datetime(self.df_1k_real['ts'])
             self.df_1k_real = self.df_1k_real.drop(columns=['ts'])
             self.df_1k_real['session'] = self.df_1k_real['datetime'].apply(get_session)
+            # 保持緩衝區大小 (維持約 2 天長度)
+            if len(self.df_1k_real) > 3000:
+                self.df_1k_real = self.df_1k_real.iloc[-2500:].reset_index(drop=True)
+            self._init_real_ob_radar_engine()
             logger.info(f"RealTimeQuoteStreamer: Preloaded {len(self.df_1k_real)} bars. Last timestamp: {self.df_1k_real['datetime'].iloc[-1]}")
         except Exception as e:
             logger.exception("RealTimeQuoteStreamer: Preload history failed")
@@ -1138,6 +1539,20 @@ class RealTimeQuoteStreamer:
             if self.heartbeat_task:
                 self.heartbeat_task.cancel()
             return False
+
+    def _init_real_ob_radar_engine(self) -> None:
+        try:
+            if self.df_1k_real.empty:
+                return
+            cutoff_ts = pd.to_datetime(self.df_1k_real['datetime'].iloc[0])
+            warmup = load_warmup_datasets(get_db_path(), "TXFR1", cutoff_ts)
+            self.ob_radar_engine = OBRadarLiveEngine(
+                params=OBRadarLiveParams(**vars(self.ob_radar_params)),
+                warmup_datasets=warmup,
+            )
+            self._engine_params_version = self.ob_radar_params_version
+        except Exception as e:
+            logger.warning(f"RealTimeQuoteStreamer: init ob_radar_engine failed: {e}")
 
     def on_tick(self, exchange, tick):
         """
@@ -1421,8 +1836,23 @@ class RealTimeQuoteStreamer:
                         "pdl": float(latest_5k['pdl']) if not pd.isna(latest_5k.get('pdl')) else None
                     }
                     
-                    # 計算實時 ORB 狀態
-                    orb_status = tb.calculate_realtime_orb_status(df_1k_clean, **self.orb_params)
+                    # 計算實時 ORB 狀態 (實盤最後一根 1K 正在形成)
+                    orb_status = _call_realtime_orb_status(df_1k_clean, self.orb_params, is_forming_last_bar=True)
+
+                    # 計算實時 OB 雷達狀態
+                    if getattr(self, "_engine_params_version", -1) != self.ob_radar_params_version:
+                        self.ob_radar_engine.update_params(vars(self.ob_radar_params))
+                        self._engine_params_version = self.ob_radar_params_version
+                    ob_radar_status = self.ob_radar_engine.evaluate(
+                        df_5k_curr,
+                        df_15k_curr,
+                        df_60k_curr,
+                        current_price=float(tick_close),
+                        current_ts=tick_dt,
+                        is_history_init=False,
+                        pdh=smc_60k.get("pdh"),
+                        pdl=smc_60k.get("pdl"),
+                    )
                     
                     payload = {
                         "type": "live_tick",
@@ -1475,7 +1905,8 @@ class RealTimeQuoteStreamer:
                                 "smc": smc_60k
                             }
                         },
-                        "orb": orb_status
+                        "orb": orb_status,
+                        "ob_radar": ob_radar_status
                     }
                     
                     # 廣播實時 Tick 與指標包給前端 TV 圖表
@@ -1514,9 +1945,20 @@ class RealTimeQuoteStreamer:
 
 real_time_streamer = RealTimeQuoteStreamer()
 
-async def get_history_init_payload(df_1k_base: pd.DataFrame, orb_probe_minutes=15, orb_breakout_ticks=5, momentum_threshold=0.0003, vol_spike_ratio=1.2, orb_atr_period=14, orb_atr_multiplier=0.0) -> dict:
+async def get_history_init_payload(
+    df_1k_base: pd.DataFrame,
+    orb_probe_minutes=15,
+    orb_breakout_ticks=5,
+    momentum_threshold=0.0005,
+    vol_spike_ratio=1.5,
+    orb_atr_period=14,
+    orb_atr_multiplier=1.5,
+    ob_radar_engine: Optional[OBRadarLiveEngine] = None,
+    include_warmup_htf: bool = False,
+    **_extra,
+) -> dict:
     """
-    將預加載的最近 150 根 1K K線進行多時區聚合與全量 SMC 指標計算，
+    將預加載的歷史 1K K線進行多時區聚合與全量 SMC / OB 雷達指標計算，
     清洗 NaN 數值為 None (null)，包裝成 history_init 封包返回給前端。
     """
     try:
@@ -1542,6 +1984,32 @@ async def get_history_init_payload(df_1k_base: pd.DataFrame, orb_probe_minutes=1
         
         df_60k = dfd.resample_60k(df_1k_res)
         df_60k['datetime'] = pd.to_datetime(df_60k['ts'])
+
+        # 準備 OB 雷達引擎與暖機資料
+        if ob_radar_engine is None:
+            cutoff_ts = pd.to_datetime(df_1k_base['datetime'].iloc[0])
+            warmup = load_warmup_datasets(get_db_path(), "TXFR1", cutoff_ts)
+            ob_radar_engine = OBRadarLiveEngine(
+                params=OBRadarLiveParams(**vars(real_time_streamer.ob_radar_params)),
+                warmup_datasets=warmup,
+            )
+
+        if include_warmup_htf and ob_radar_engine.warmup:
+            w5 = ob_radar_engine.warmup.get("5k")
+            if w5 is not None and not w5.empty:
+                w5_sub = w5.tail(80).copy()
+                w5_sub["ts"] = w5_sub["datetime"].dt.strftime("%Y-%m-%d %H:%M:%S")
+                df_5k = pd.concat([w5_sub[["ts", "open", "high", "low", "close", "volume", "datetime"]], df_5k], ignore_index=True).drop_duplicates(subset=["datetime"], keep="last").sort_values("datetime").reset_index(drop=True)
+            w15 = ob_radar_engine.warmup.get("15k")
+            if w15 is not None and not w15.empty:
+                w15_sub = w15.tail(50).copy()
+                w15_sub["ts"] = w15_sub["datetime"].dt.strftime("%Y-%m-%d %H:%M:%S")
+                df_15k = pd.concat([w15_sub[["ts", "open", "high", "low", "close", "volume", "datetime"]], df_15k], ignore_index=True).drop_duplicates(subset=["datetime"], keep="last").sort_values("datetime").reset_index(drop=True)
+            w60 = ob_radar_engine.warmup.get("60k")
+            if w60 is not None and not w60.empty:
+                w60_sub = w60.tail(40).copy()
+                w60_sub["ts"] = w60_sub["datetime"].dt.strftime("%Y-%m-%d %H:%M:%S")
+                df_60k = pd.concat([w60_sub[["ts", "open", "high", "low", "close", "volume", "datetime"]], df_60k], ignore_index=True).drop_duplicates(subset=["datetime"], keep="last").sort_values("datetime").reset_index(drop=True)
         
         # 3. 全量計算各週期 SMC 指標
         df_5k_analyzed = tb.TaiwanFuturesSMCEngine.calculate_smc_htf_5k(df_5k)
@@ -1646,11 +2114,27 @@ async def get_history_init_payload(df_1k_base: pd.DataFrame, orb_probe_minutes=1
                 }
             })
 
-        # 5. 計算歷史 ORB 區間線
+        # 5. 計算歷史 ORB 區間線與盤別重置 VWAP
         orb_history = tb.get_historical_orb_ranges(
             df_1k_res, 
             orb_probe_minutes=orb_probe_minutes, 
             orb_breakout_ticks=orb_breakout_ticks
+        )
+        vwap_history = tb.get_historical_vwap_series(df_1k_res)
+        orb_init = _call_realtime_orb_status(df_1k_res, real_time_streamer.orb_params, is_forming_last_bar=False)
+
+        # 6. 計算歷史 OB 觸及即時雷達狀態
+        latest_price = float(df_1k_base['close'].iloc[-1])
+        latest_ts = pd.to_datetime(df_1k_base['datetime'].iloc[-1])
+        ob_radar_payload = ob_radar_engine.evaluate(
+            df_5k,
+            df_15k,
+            df_60k,
+            current_price=latest_price,
+            current_ts=latest_ts,
+            is_history_init=True,
+            pdh=pdh_val,
+            pdl=pdl_val,
         )
 
         return {
@@ -1661,7 +2145,10 @@ async def get_history_init_payload(df_1k_base: pd.DataFrame, orb_probe_minutes=1
                 "15k": hist_15k,
                 "60k": hist_60k
             },
-            "orb_history": orb_history
+            "orb_history": orb_history,
+            "vwap_history": vwap_history,
+            "orb_init": orb_init,
+            "ob_radar": ob_radar_payload,
         }
     except Exception as e:
         logger.exception("Error generating history init payload")
@@ -1694,6 +2181,24 @@ async def replay_simulator_worker(date_str: str, speed_seconds: float):
         df_1k_all['datetime'] = pd.to_datetime(df_1k_all['ts'])
         df_1k_all['session'] = df_1k_all['datetime'].apply(get_session)
         start_idx = min(30, len(df_1k_all))
+
+        cutoff_ts = pd.to_datetime(df_1k_all['datetime'].iloc[0])
+        warmup = load_warmup_datasets(get_db_path(), "TXFR1", cutoff_ts)
+        replay_ob_engine = OBRadarLiveEngine(
+            params=OBRadarLiveParams(**vars(real_time_streamer.ob_radar_params)),
+            warmup_datasets=warmup,
+        )
+        engine_params_version = real_time_streamer.ob_radar_params_version
+
+        init_df_1k = df_1k_all.iloc[:start_idx].copy()
+        init_payload = await get_history_init_payload(
+            init_df_1k,
+            **real_time_streamer.orb_params,
+            ob_radar_engine=replay_ob_engine,
+            include_warmup_htf=True,
+        )
+        if init_payload:
+            await manager.broadcast(init_payload)
         
         for k in range(start_idx, len(df_1k_all) + 1):
             df_1k_curr = df_1k_all.iloc[:k].copy()
@@ -1764,8 +2269,23 @@ async def replay_simulator_worker(date_str: str, speed_seconds: float):
                 "pdl": float(latest_5k['pdl']) if not pd.isna(latest_5k.get('pdl')) else None
             }
             
-            # 計算重播時的實時 ORB 狀態
-            orb_status = tb.calculate_realtime_orb_status(df_1k_curr, **real_time_streamer.orb_params)
+            # 計算重播時的實時 ORB 狀態 (重播每步為已收盤 1K 棒)
+            orb_status = _call_realtime_orb_status(df_1k_curr, real_time_streamer.orb_params, is_forming_last_bar=False)
+
+            # 計算重播時的實時 OB 雷達狀態
+            if engine_params_version != real_time_streamer.ob_radar_params_version:
+                replay_ob_engine.update_params(vars(real_time_streamer.ob_radar_params))
+                engine_params_version = real_time_streamer.ob_radar_params_version
+            ob_radar_status = replay_ob_engine.evaluate(
+                df_5k_curr,
+                df_15k_curr,
+                df_60k_curr,
+                current_price=float(latest_1k_bar['close']),
+                current_ts=pd.to_datetime(latest_1k_bar['ts']),
+                is_history_init=False,
+                pdh=smc_60k.get("pdh"),
+                pdl=smc_60k.get("pdl"),
+            )
             
             prev_close = df_1k_all.iloc[k-2]['close'] if k >= 2 else float(latest_1k_bar['open'])
             tick_type = 1 if float(latest_1k_bar['close']) >= prev_close else 2
@@ -1823,7 +2343,8 @@ async def replay_simulator_worker(date_str: str, speed_seconds: float):
                         "smc": smc_60k
                     }
                 },
-                "orb": orb_status
+                "orb": orb_status,
+                "ob_radar": ob_radar_status
             }
             
             await manager.broadcast(payload)
@@ -1867,6 +2388,15 @@ async def simulated_live_ticks_worker():
         
         import random
         
+        cutoff_ts = pd.to_datetime(df_1k_recent['datetime'].iloc[0])
+        warmup = load_warmup_datasets(get_db_path(), "TXFR1", cutoff_ts)
+        sim_ob_engine = OBRadarLiveEngine(
+            params=OBRadarLiveParams(**vars(real_time_streamer.ob_radar_params)),
+            warmup_datasets=warmup,
+        )
+        engine_params_version = real_time_streamer.ob_radar_params_version
+        sim_seeded = False
+
         last_real_minute = datetime.now().minute
         
         while True:
@@ -1962,8 +2492,35 @@ async def simulated_live_ticks_worker():
                 "pdl": float(latest_5k['pdl']) if not pd.isna(latest_5k.get('pdl')) else None
             }
             
-            # 計算模擬實時時的 ORB 狀態
-            orb_status = tb.calculate_realtime_orb_status(df_1k_recent, **real_time_streamer.orb_params)
+            # 計算模擬實時時的 ORB 狀態 (最後一根 1K 正在動態跳動)
+            orb_status = _call_realtime_orb_status(df_1k_recent, real_time_streamer.orb_params, is_forming_last_bar=True)
+
+            # 計算模擬實時時的 OB 雷達狀態
+            if engine_params_version != real_time_streamer.ob_radar_params_version:
+                sim_ob_engine.update_params(vars(real_time_streamer.ob_radar_params))
+                engine_params_version = real_time_streamer.ob_radar_params_version
+            if not sim_seeded:
+                sim_ob_engine.evaluate(
+                    df_5k_curr,
+                    df_15k_curr,
+                    df_60k_curr,
+                    current_price=float(new_close),
+                    current_ts=df_1k_recent['datetime'].iloc[-1],
+                    is_history_init=True,
+                    pdh=smc_60k.get("pdh"),
+                    pdl=smc_60k.get("pdl"),
+                )
+                sim_seeded = True
+            ob_radar_status = sim_ob_engine.evaluate(
+                df_5k_curr,
+                df_15k_curr,
+                df_60k_curr,
+                current_price=float(new_close),
+                current_ts=df_1k_recent['datetime'].iloc[-1],
+                is_history_init=False,
+                pdh=smc_60k.get("pdh"),
+                pdl=smc_60k.get("pdl"),
+            )
             
             tick_vol_sim = random.randint(1, 15)
             tick_type_sim = 1 if change >= 0 else 2
@@ -2019,7 +2576,8 @@ async def simulated_live_ticks_worker():
                         "smc": smc_60k
                     }
                 },
-                "orb": orb_status
+                "orb": orb_status,
+                "ob_radar": ob_radar_status
             }
             
             await manager.broadcast(payload)
@@ -2033,7 +2591,7 @@ async def simulated_live_ticks_worker():
 @app.websocket("/api/live/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await manager.connect(websocket)
-    global active_replay_task
+    global active_replay_task, active_worker_kind
     
     try:
         await websocket.send_json({
@@ -2054,6 +2612,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 date_val = data.get("date", "2026-05-20")
                 speed_val = float(data.get("speed", 1.0))
                 
+                active_worker_kind = "replay"
                 active_replay_task = asyncio.create_task(
                     replay_simulator_worker(date_val, speed_val)
                 )
@@ -2065,6 +2624,7 @@ async def websocket_endpoint(websocket: WebSocket):
             elif action == "pause_replay" or action == "stop_replay":
                 if active_replay_task and not active_replay_task.done():
                     active_replay_task.cancel()
+                active_worker_kind = None
                 real_time_streamer.stop_stream()
                 await websocket.send_json({
                     "type": "status",
@@ -2076,7 +2636,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     active_replay_task.cancel()
                 real_time_streamer.stop_stream()
                 
-                # --- [新增] 模擬實時看盤預載 150 根歷史數據 ---
+                # --- [新增] 模擬實時看盤預載歷史數據 ---
                 try:
                     conn = get_db_connection()
                     # 載入最近 2500 筆 1K 數據 (約為 2 天完整交易日數據)
@@ -2095,6 +2655,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 except Exception as e:
                     logger.exception("Error sending history init for start_sim_live")
                     
+                active_worker_kind = "sim_live"
                 active_replay_task = asyncio.create_task(
                     simulated_live_ticks_worker()
                 )
@@ -2104,28 +2665,85 @@ async def websocket_endpoint(websocket: WebSocket):
                 })
                 
             elif action == "update_orb_params":
-                new_params = data.get("params", {})
-                real_time_streamer.orb_params.update(new_params)
+                new_params = data.get("params", {}) or {}
+                for k_p, v_p in new_params.items():
+                    if k_p == "filter_config" and isinstance(v_p, dict):
+                        cur_fc = real_time_streamer.orb_params.setdefault("filter_config", {})
+                        cur_fc.update(v_p)
+                    else:
+                        real_time_streamer.orb_params[k_p] = v_p
+
+                await websocket.send_json({
+                    "type": "orb_params_updated",
+                    "params": real_time_streamer.orb_params,
+                })
+                await websocket.send_json({
+                    "type": "status",
+                    "message": "⚙️ ORB 策略、停損風控與 6 大濾網參數已即時套用。",
+                })
                 
-                # 重新獲取並推送 history_init 包以讓前端重繪
-                try:
-                    conn = get_db_connection()
-                    query = "SELECT ts, Open as open, High as high, Low as low, Close as close, Volume as volume FROM futures1k WHERE code='TXFR1' ORDER BY ts DESC LIMIT 2500;"
-                    df_hist = pd.read_sql_query(query, conn)
-                    conn.close()
-                    
-                    if not df_hist.empty:
-                        df_hist = df_hist.iloc[::-1].copy().reset_index(drop=True)
-                        df_hist['datetime'] = pd.to_datetime(df_hist['ts'])
-                        df_hist = df_hist.drop(columns=['ts'])
-                        df_hist['session'] = df_hist['datetime'].apply(get_session)
-                        
-                        history_payload = await get_history_init_payload(df_hist, **real_time_streamer.orb_params)
-                        await websocket.send_json(history_payload)
-                        logger.info("Successfully updated ORB params and sent updated history_init payload.")
-                except Exception as e:
-                    logger.exception("Error updating ORB params and sending history init")
+                # 若為實盤模式或尚未執行重播時，立即重送 history_init 讓圖表重繪 (避免蓋掉歷史重播畫面)
+                is_replaying_now = (
+                    active_worker_kind == "replay"
+                    and active_replay_task is not None
+                    and not active_replay_task.done()
+                )
+                if not is_replaying_now:
+                    try:
+                        if real_time_streamer.is_active and not real_time_streamer.df_1k_real.empty:
+                            history_payload = await get_history_init_payload(
+                                real_time_streamer.df_1k_real,
+                                **real_time_streamer.orb_params,
+                                ob_radar_engine=real_time_streamer.ob_radar_engine,
+                            )
+                            if history_payload:
+                                await websocket.send_json(history_payload)
+                        else:
+                            conn = get_db_connection()
+                            query = "SELECT ts, Open as open, High as high, Low as low, Close as close, Volume as volume FROM futures1k WHERE code='TXFR1' ORDER BY ts DESC LIMIT 2500;"
+                            df_hist = pd.read_sql_query(query, conn)
+                            conn.close()
+                            if not df_hist.empty:
+                                df_hist = df_hist.iloc[::-1].copy().reset_index(drop=True)
+                                df_hist['datetime'] = pd.to_datetime(df_hist['ts'])
+                                df_hist = df_hist.drop(columns=['ts'])
+                                df_hist['session'] = df_hist['datetime'].apply(get_session)
+                                history_payload = await get_history_init_payload(df_hist, **real_time_streamer.orb_params)
+                                await websocket.send_json(history_payload)
+                                logger.info("Successfully updated ORB params and sent updated history_init payload.")
+                    except Exception as e:
+                        logger.exception("Error updating ORB params and sending history init")
                 
+            elif action == "update_ob_radar_params":
+                new_params = data.get("params", {}) or {}
+                for k_param, v_param in new_params.items():
+                    if hasattr(real_time_streamer.ob_radar_params, k_param):
+                        setattr(real_time_streamer.ob_radar_params, k_param, v_param)
+                real_time_streamer.ob_radar_engine.update_params(new_params)
+                real_time_streamer.ob_radar_params = OBRadarLiveParams(
+                    **vars(real_time_streamer.ob_radar_engine.params)
+                )
+                real_time_streamer.ob_radar_params_version += 1
+                await websocket.send_json({
+                    "type": "ob_radar_params_updated",
+                    "params": vars(real_time_streamer.ob_radar_params),
+                })
+                await websocket.send_json({
+                    "type": "status",
+                    "message": "⚙️ OB 雷達策略與風控參數已即時套用。",
+                })
+                if real_time_streamer.is_active and not real_time_streamer.df_1k_real.empty:
+                    try:
+                        history_payload = await get_history_init_payload(
+                            real_time_streamer.df_1k_real,
+                            **real_time_streamer.orb_params,
+                            ob_radar_engine=real_time_streamer.ob_radar_engine,
+                        )
+                        if history_payload:
+                            await websocket.send_json(history_payload)
+                    except Exception:
+                        logger.exception("Error refreshing history_init after OB radar params update")
+
             elif action == "start_real_live":
                 if active_replay_task and not active_replay_task.done():
                     active_replay_task.cancel()
@@ -2147,7 +2765,11 @@ async def websocket_endpoint(websocket: WebSocket):
                                now_dt = datetime.now()
                                if (now_dt - last_db_dt).total_seconds() > 60:
                                    await real_time_streamer._recover_kbars_gap(last_db_dt, now_dt)
-                               history_payload = await get_history_init_payload(real_time_streamer.df_1k_real, **real_time_streamer.orb_params)
+                               history_payload = await get_history_init_payload(
+                                   real_time_streamer.df_1k_real,
+                                   **real_time_streamer.orb_params,
+                                   ob_radar_engine=real_time_streamer.ob_radar_engine,
+                               )
                                await websocket.send_json(history_payload)
                                logger.info("Sent history_init payload to real live terminal successfully.")
                      except Exception as e:
