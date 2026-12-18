@@ -7,7 +7,15 @@
 > *This software is for educational and research purposes only. Futures and stock trading involve substantial risk of loss. Past performance (including backtesting results) does not guarantee future performance. Use at your own risk; the author assumes no responsibility for any financial loss.*
 
 > [!IMPORTANT]
-> 📖 **[系統使用與操作手冊 (docs/user_guide.md)](docs/user_guide.md)** 已同步更新！內容包含 3 分鐘快速啟動、Mermaid 系統與混合觸發流程圖、OB 雷達三模型／ORB 6 大濾網參數對照表、風險口數公式與常見問題排錯。
+> 📖 **[系統使用與操作手冊 (docs/user_guide.md)](docs/user_guide.md)** 已同步更新！內容包含 **8 張最新實機操作畫面**、3 分鐘快速啟動、Mermaid 系統與混合觸發流程圖、OB 雷達三模型／ORB 6 大濾網參數對照表、風險口數公式與常見問題排錯。
+
+## 🖼️ 系統畫面預覽
+
+| 系統主控制面板 (`/`) | OB 觸及即時雷達終端 (`/live`) |
+| :---: | :---: |
+| ![系統主控制面板](docs/images/dashboard_snapshot.png) | ![OB 觸及即時雷達終端](docs/images/smc_terminal_snapshot.png) |
+
+> 完整 8 頁操作畫面（含 `/history`、`/smc_backtest`、`/orb_backtest`、`/orb_terminal` 與兩頁單筆深度覆盤）請見 **[docs/user_guide.md](docs/user_guide.md)**。
 
 ---
 
