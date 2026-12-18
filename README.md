@@ -1,185 +1,138 @@
-# Futures Data Downloader & SMC/ORB Backtest Pro
+# 台指期自動化量化回測與即時交易系統 (Futures SMC / ORB Pro)
 
-自動化下載 Shioaji 歷史期貨 K 棒資料，自動排程對齊聚合為多週期結構，提供磨砂玻璃 (Glassmorphic) 風格的一站式 Web 控制面盤，整合 **SMC 實時看盤終端**、**ORB 多時區實時交易終端**、**SMC 機構訂單塊 (Order Block) 回測平台** 與 **SMC 假突破獵殺 (Sweep Fade) 專屬平台**，支援高精度雙時區 (MTF) SMC 策略回測、開盤區間突破 (ORB) 策略回測、多進程參數最佳化掃描、**ORB 突破過濾管道 (Filter Pipeline)**、**持倉口數風控限制 (Max Lots)** 與零風險模擬交易 (Paper Trading)。
+基於 Shioaji 永豐金證券 API 與本機 SQLite 資料庫打造的一站式台指期（`TXFR1` / `MTX` / `TX`）量化研究與即時看盤平台，整合 **歷史資料查詢與結構分析 (`/history`)**、**OB 觸及即時雷達回測與終端 (`/smc_backtest`, `/live`)**、**ORB 開盤區間突破回測優化與終端 (`/orb_backtest`, `/orb_terminal`)**，以及 **單筆交易深度覆盤 (`/trade_detail`, `/orb_trade_detail`)**。支援嚴格零未來函數回測、實盤手續費／期交稅／滑價摩擦、參數雙向同步與零風險模擬交易（Paper Trading）。
 
 > [!WARNING]
 > **免責聲明 (Disclaimer)**：本軟體僅供教育和研究用途。期貨/股票交易具有高度風險，可能導致重大損失。歷史績效（含回測）不代表未來表現。使用風險自負，作者不承擔任何財務損失責任。  
 > *This software is for educational and research purposes only. Futures and stock trading involve substantial risk of loss. Past performance (including backtesting results) does not guarantee future performance. Use at your own risk; the author assumes no responsibility for any financial loss.*
 
 > [!IMPORTANT]
-> 📖 **[最新！系統使用與操作手冊 (user_guide.md)](docs/user_guide.md)** 已正式發布！手冊內嵌了自動化瀏覽器擷取的系統實時運行畫面截圖，並詳細解說了策略配置與關鍵優化風控參數，建議優先點擊閱讀。
+> 📖 **[系統使用與操作手冊 (docs/user_guide.md)](docs/user_guide.md)** 已同步更新！內容包含 3 分鐘快速啟動、Mermaid 系統與混合觸發流程圖、OB 雷達三模型／ORB 6 大濾網參數對照表、風險口數公式與常見問題排錯。
 
 ---
 
-## 🌟 特色功能
+## 🌟 核心功能亮點
 
-### 1. 🗂️ 多週期支援與收盤時間戳對齊 (Multi-Timeframes & End-Time Stamping)
-* 原生下載 Shioaji 最細顆粒度 **1K** 資料。
-* **統一收盤時間標記**：**5K, 15K, 30K, 60K** 各週期聚合後，其時間戳均平移至**該區間的收盤時間（右端點）**儲存，保持資料庫時間標記邏輯一致，與主流金融分析終端對齊。
-* 其中 **60K (台指期 60 分K)** 採用符合標準開盤分箱的 `closed='left', label='left'` 並平移 `+60分鐘`，日盤與夜盤獨立 Resample，徹底防止開盤首分鐘（08:45）資訊遺漏。
+### 1. 🗂️ 多週期數據下載與台北時區對齊
+* 下載 Shioaji 原生 **1K** 台指期分線並自動聚合為 **5K、15K、30K、60K、1D** 儲存於 SQLite（`download_futures_data.py`）。
+* **60K 分盤聚合**：採日盤（`08:45–13:45`）與夜盤（`15:00–05:00`）獨立 Resample，確保開盤首分鐘資訊不遺漏。
+* **台北時區 (`Asia/Taipei`, UTC+8) 強制防護**：前後端統一固定台北時間解析與格式化，避免跨時區瀏覽器造成 K 線座標偏移。
 
-### 2. 🏛️ SMC 機構訂單塊 (Order Block) 專屬量化平台 [NEW]
-針對台指期（MTX 小台 / TX 大台）機構法人進出場軌跡量身打造：
-* **5K BOS + FVG 結構突破偵測**：自動標記高週期結構破壞點，鎖定伴隨公允價值缺口（FVG >= 6.0 點）的真實機構訂單塊。
-* **1K 微觀拒絕影線確認**：價格回踩 OB 時，即時檢驗 1K 形成長影線拒絕（預設下影線/上影線佔比 >= 35%）始觸發進場，消除「徒手接刀」風險。
-* **嚴格持倉口數限制 (`max_lots`)**：
-  * 支援精確限制最大持倉口數（如預設 **2 口**），防止本金放大時曝險失控。
-  * 程式端自動維持偶數約束，完美相容 TP1 / TP2 50% 階梯分批出場。
-* **兩階段階梯停利 (Two-Stage Take Profit)**：
-  * **TP1**：達成目標時平 50% 倉位，剩餘部位立即移動停損至「開倉保本價 (BE)」，鎖定獲利並實現零風險奔馳。
-  * **TP2**：達到更高風險報酬比 (Fixed RR) 或對側流動性池全平離場。
-* **🏆 實證 2 口限制黃金參數**（基於 2024–2026 全歷史 74 萬根 1K 分線客觀評估）：
-  * **👑 2口黃金最佳推薦**：`固定 2.0R (平1口) + 3.0R (全平)`、交易時段 `[10, 11, 20]`，連續三年皆維持穩定正報酬（總淨利 **+NT$ 53,636**，獲利因子 1.12，MDD 8.4%）。
-  * **🛡️ 2口高勝率防守型**：早盤純順勢 `[10, 11]`，勝率達 **52.7%**，最大回撤僅 **6.04%**（總淨利 **+NT$ 46,561**）。
-* **獨立啟動器與 Web 面板**：執行 `python run_order_block_ui.py` 一鍵在瀏覽器開啟專屬可視化回測面板，支援策略一鍵切換與流水明細對帳單。
+### 2. 📡 OB 觸及即時雷達：回測 (`/smc_backtest`) 與即時終端 (`/live`)
+* **三大實戰模型**：
+  1. ⭐ **高勝率共振 (`resonance`)**：`60K EMA20` 順勢 ＋ `60K` 24 根 DR 折溢價/OB ＋ `5K` Galen Woods PA（`TBF` / `Pinbar` / `Engulfing`），支援 `S+` / `S+_A` 評級與 ATR 停損倍數。
+  2. 🛡️ **左側 OB POI 掛單 (`left_poi`)**：監控 `1D > 60K > 15K > 5K` 未緩解 OB，價格回踩 **50% 中軸** 立即限價進場。
+  3. ⚡ **右側 OB 突破確認 (`right_confirm`)**：近 `N` 根 `5K` 觸及未緩解 OB 後，等待收盤確立突破邊緣進場。
+* **嚴格零未來函數與風控**：前一日 `1D` 趨勢濾網（`Close vs 20MA vs 60MA`）僅取前日已收盤日線；支援 `split_tp`（TP1 平 50% ＋ 移保本 BE → 剩餘拚 TP2）、`day_trade` 當盤強平／`swing` 波段留倉，以及三模式一鍵對比排行與 `/trade_detail` 覆盤。
+* **即時終端 (`/live`)**：
+  * **2x2 四宮格 (`1K` / `5K` / `15K` / `60K`)** ＋ 頂部 **1D & 60K 雷達 HUD** ＋ 自動預載 **21 天日內 + 120 天 1D** 歷史暖機。
+  * **混合精準觸發**：左側 POI 觸價即時觸發；共振與右側突破於 `5K` 成型中亮盤中預警、`5K` 收盤確認才發正式進場訊號。
+  * 內建 **活躍 OB 雷達清單**、支援分批保本與「🤖 自動跟單主模式」的模擬交易管理中心，並透過 `localStorage`（`ob_radar_futures_prefs_v1`）與 `/smc_backtest` 同步資金風控偏好。
 
-### 3. 🎯 SMC 假突破獵殺反轉 (Sweep Fade / Turtle Soup) 平台 [NEW]
-* 捕捉主力洗盤假突破高低點（Sweep Liquidity）後的強勢均值回歸行情。
-* 整合 VWAP 籌碼中樞與多階段鎖利機制，配備獨立啟動器 `python run_sweep_fade_ui.py` 與專屬互動面板。
+### 3. 🎯 ORB 開盤區間突破：回測優化 (`/orb_backtest`) 與即時終端 (`/orb_terminal`)
+* **3 套一鍵推薦方案**：內建「👑 日盤 15m 黃金推薦」、「🛡️ 穩健 30m 防守」、「🌙 日夜盤全時段平衡」。
+* **6 大突破過濾管道 (`app/strategy/orb_filters.py`)**：
+  1. `VolumeSpikeFilter`（動態 `vol_ma_period` 成交量突波）
+  2. `MomentumFilter`（日/夜盤雙動能門檻）
+  3. `VWAPFilter`（按日/夜盤別獨立重置的 VWAP 順勢過濾）
+  4. `OverExtensionFilter`（ATR 與 ORB 寬度雙重過度延伸保護）
+  5. `PriceActionFilter`（突破 K 棒實體佔比與反向影線比例）
+  6. `OpeningRangeStructureFilter`（開盤區間寬度與 ATR 倍數上下限）
+* **4 種停損模式與網格最佳化**：支援 `atr_dynamic`、`bar_extreme`、`range_edge`、`fixed_points` 與 `retry_after_filter_reject` 同盤重試；提供雙軌淨值/水下回撤圖、濾網攔截漏斗圖、多維度拆解、上限 240 組的自訂網格最佳化器（一鍵套用冠軍參數）與 `/orb_trade_detail` 覆盤。
+* **即時終端 (`/orb_terminal`)**：
+  * **60/40 主副圖配置**：左側 `1K` 主圖疊加動態 ORB 軌道、**盤別重置 VWAP 曲線**與放行/攔截標記；右側 `5K` / `15K` 趨勢圖（皆含成交量柱狀圖）。
+  * 頂部 **ORB & 6 大濾網即時診斷列**、**1K 盤中預警 + 1K 收盤確認**、對齊回測手續費／期交稅／滑價的模擬交易（含「🤖 自動跟單」）、**即時逐筆成交 (Time & Sales)**，並透過 `localStorage`（`orb_strategy_prefs_v1`）與 `/orb_backtest` 雙向同步設定。
 
-### 4. 📊 雙時區 SMC 策略量化回測 (防止未來偏差)
-* **天然無未來偏差對齊**：由於大週期（5K）在資料庫中已使用收盤時間作為時間戳標記，回測時大週期指標的發布時間天然代表「該 K 線收盤時刻」，配合 `pd.merge_asof(..., direction='backward')` 時即能在無需額外執行時平移下自然對齊，徹底消除「偷看大週期未來價格」的 Look-Ahead Bias。
-* **實盤手續費與稅金摩擦**：小台指 (MTX) 每筆雙邊收取 **NT$ 40 固定手續費**，大台指 (TX) 每筆雙邊收取 **NT$ 100 固定手續費**，並依進出場價格嚴格課徵 **0.002% 期交稅**。
-* **主力交易策略支援**：
-  * 🦄 **Unicorn Model (台指獨角獸)**：5K 流動性獵取後，1K 發生結構轉變 (CHoCH)，回測 1K 破壞塊與 FVG 共振帶進場。
-  * ⚡ **Silver Bullet (台指銀色子彈)**：在日/夜盤黃金交易時段捕捉高流動性下的高勝率交易機會。
-
-### 5. 🛡️ ORB 突破過濾管道 (ORB Filter Pipeline)
-針對台指期假突破（False Breakout）頻繁之市場特性，打造 4 大多維度過濾管道，大幅提升開盤突破勝率與 Profit Factor：
-1. **成交量突波過濾 (Volume Spike Filter)**：突破 K 棒之成交量必須達到前 N 根（預設 20）均量的 `vol_spike_ratio` 倍數（預設 1.5x），避免無量無力之假突破。
-2. **動能門檻過濾 (Momentum Threshold Filter)**：針對日盤與夜盤波動特徵提供雙閥值控制（日盤 `mom_day_pct` 預設 0.05%、夜盤 `mom_night_pct` 預設 0.03%），要求突破爆發力達到門檻。
-3. **VWAP 均價線過濾 (VWAP Align Filter)**：多頭突破時要求價格高於當日 VWAP 均價線，空頭突破時要求價格低於 VWAP，確保順應市場當日法人籌碼大方向。
-4. **過度延伸保護 (Over-Extension Filter)**：檢查當前突破點距離開盤 ORB 區間與 ATR 的過度延伸距離（預設 `2.0x ATR` 及 `1.5x ORB`），預防進場在行情末端之追高殺低危險區。
-
-### 6. 🎯 ORB 策略回測與多進程並行優化器
-* **開盤區間突破 (ORB) 回測核心**：
-  * 在 `tx_backtest.py` 中實現了獨立的 `ORBBacktestSimulator` 與 `app/strategy/orb_filters.py`。
-  * 精確計算日盤 (08:45) 與夜盤 (15:00) 的開盤收集區間高低點與動態過濾檢驗。
-  * **多重停損計算模式 (SL Mode)**：`bar_extreme`, `range_edge` (開盤區間軌道停損), `atr_dynamic`, `fixed_points`。
-* **多進程並行網格優化**：使用 `concurrent.futures.ProcessPoolExecutor` 多進程並行搜尋最優 ORB 參數組合，輸出 JSON 與 Markdown 優化報告。
-
-### 7. 🦄 SMC MTF 實時交易看盤終端 (SMC MTF Live Trading Terminal)
-* **2x2 四宮格 TradingView 互動畫布**：Web 前端採用輕量圖表 `lightweight-charts` 同步呈現 1K, 5K, 15K, 60K 實時 K 棒生長。
-* **Shioaji 實時串流行情 (Real-time Live Stream)**：秒級廣播 2x2 圖表與動態 SMC 指標（OB 水平帶、Sweep 標記、CHoCH 虛線）。
-* **全球台北時區 Asia/Taipei (UTC+8) 強強對齊**：徹底阻絕海外瀏覽器時區偏移。
-
-### 8. ⚡ ORB 多時區實時交易終端與對帳儀表板 (ORB Terminal & Diagnostics)
-* **60/40 比例科技感佈局**：左側 1K 主策略監控圖表，右側 5K 與 15K 趨勢圖表十字游標同步。
-* **過濾管道 Glassmorphism 彈窗 modal**：控制列提供 **「🛡️ 過濾管道」** 彈窗按鈕，即時調整 4 大過濾機制參數並同步至 WebSocket / 重播引擎。
-* **零風險前端模擬交易 (Paper Trading)**：突破發動時自動彈出警報，動態劃設 Entry, SL, TP 線與實時 PnL 計算。
-* **獨立覆盤詳情頁 (`orb_trade_detail.html`)**：提供「🛡️ ORB 突破過濾器驗證」專屬卡片，清晰還原每筆交易進場時的過濾器狀態。
+### 4. 🔍 期貨歷史資料查詢與結構分析 (`/history`)
+* 掃描本機 SQLite 可用合約與日期區間（單次回傳上限 `10,000` 根防卡頓），支援 `1K / 5K / 15K / 30K / 60K / 1D`、日/夜盤篩選、`MA5/20/60`、分盤 `VWAP`、`FVG`、`OB` 與 `ORB 15m/30m` 疊加，點擊 OHLCV 明細列即可定位圖表 K 棒。
 
 ---
 
-## ⚙️ 安裝環境與配置
+## 🚀 快速安裝與啟動
 
-### 1. 安裝 Dependencies
+### 1. 安裝套件
 ```bash
 pip install -r requirements.txt
 ```
 
-### 2. 環境變數設定 (`.env`)
-於專案根目錄下建立 `.env` 檔案，配置您的 Shioaji 憑證與歷史資料庫路徑：
+### 2. 設定 `.env` 環境變數
+參考專案根目錄的 `.env.example`，建立 `.env` 檔案：
 
-```env
-SHIOAJI_API_KEY="你的_shioaji_api_key"
-SHIOAJI_SECRET_KEY="你的_shioaji_secret_key"
-SHIOAJI_SIMULATION="True"  # True 為模擬模式
+```ini
+# Shioaji API Credentials
+SHIOAJI_API_KEY=your_shioaji_api_key_here
+SHIOAJI_SECRET_KEY=your_shioaji_secret_key_here
 
-# 操作目標合約 code 設置 (預設為 TXFR1 近月連續)
-TARGET_CODE="TXFR1"
+# SQLite Database
+DB_NAME=Shioaji.db
 
-# 若資料庫全空，預設載入起始歷史點
-DEFAULT_START_DATE="2024-01-01"
-
-DB_NAME="C:\\Intel\\Database\\Shioaji-future.db"
+# Environment (simulation or production)
+SHIOAJI_ENV=simulation
 ```
+
+### 3. 啟動系統
+執行根目錄的 `start.bat`（或執行 `python app/main.py`）：
+
+| 網址 | 頁面說明 |
+| :--- | :--- |
+| `http://127.0.0.1:8000/` | 主控制面盤（資料同步、API 狀態與各模組導覽） |
+| `http://127.0.0.1:8000/history` | 期貨歷史資料查詢與結構分析 |
+| `http://127.0.0.1:8000/smc_backtest` | OB 觸及即時雷達 · 3 模型回測系統 |
+| `http://127.0.0.1:8000/live` | OB 觸及即時雷達 · 三模型實時交易終端 |
+| `http://127.0.0.1:8000/orb_backtest` | ORB 策略量化回測與參數最佳化平台 |
+| `http://127.0.0.1:8000/orb_terminal` | ORB 開盤區間突破 · 即時交易終端 |
+
+詳細操作流程與參數說明請見 👉 **[docs/user_guide.md](docs/user_guide.md)**
 
 ---
 
-## 🚀 系統啟動方式
+## 📁 專案目錄架構
 
-確保 `.env` 配置妥善後，您可以透過以下任一專屬啟動器開啟對應模組：
-
-### 1. SMC 機構訂單塊 (Order Block) 專屬回測平台 [NEW]
-```bash
-python run_order_block_ui.py
-```
-* **專屬回測網址**: `http://127.0.0.1:8000/order_block`
-* 支援「👑 2口最佳推薦」與「🛡️ 2口高勝率」一鍵切換、自訂最大持倉口數 (`max_lots`) 與階梯 RR 比例。
-
-### 2. SMC 假突破反轉 (Sweep Fade) 專屬回測平台 [NEW]
-```bash
-python run_sweep_fade_ui.py
-```
-* **專屬回測網址**: `http://127.0.0.1:8000/sweep_fade`
-
-### 3. 一站式量化回測與實時監控控制面板
-```bash
-python app/main.py
-# 或雙擊根目錄下的 start.bat
-```
-* **綜合控制面盤**: `http://127.0.0.1:8000/`
-* **SMC 實時看盤交易終端**: `http://127.0.0.1:8000/live`
-* **ORB 多時區實時交易終端**: `http://127.0.0.1:8000/orb_terminal`
-* **SMC 訂單塊回測頁面**: `http://127.0.0.1:8000/order_block`
-
-### 4. CLI 獨立腳本回測
-```bash
-# SMC 訂單塊回測 (預設 2 口限制，2.0R/3.0R 階梯停利)
-python scripts/backtest/run_order_block_backtest.py --start 2024-01-01 --end 2026-09-16 --max_lots 2
-
-# ORB 策略回測
-python tx_backtest.py
-```
+* `start.bat` - Windows 一鍵啟動腳本（自動偵測虛擬環境、清理 Port 8000 並啟動伺服器）。
+* `app/main.py` - FastAPI 主服務與 `/api/live/ws` 即時／重播 WebSocket 廣播中心。
+* `app/history_service.py` - 歷史 K 線查詢、盤別過濾與指標計算服務。
+* `app/strategy/ob_radar_backtest.py` - OB 觸及即時雷達 3 模型回測引擎（`OBRadarConfig`, `OBRadarBacktester`）。
+* `app/strategy/order_block.py` - 多時區 Order Block 偵測核心（`OrderBlockTracker`）。
+* `app/strategy/orb_filters.py` - ORB 6 大突破過濾管道（`FilterConfig`, `ORBFilterPipeline`）。
+* `app/realtime/ob_radar_live.py` - OB 雷達即時狀態機與多週期暖機引擎（`OBRadarLiveEngine`）。
+* `app/realtime/live_bars.py` - 即時 1K K 棒建構與伺服器對帳純邏輯。
+* `tx_backtest.py` - ORB 回測核心（`ORBBacktestSimulator`）、網格最佳化器、盤別 VWAP 與即時 ORB 狀態計算。
+* `download_futures_data.py` - Shioaji 歷史 K 線下載與多週期 Resample 模組。
+* `scheduler_manager.py` - `APScheduler` 定時資料同步排程管理器。
+* `frontend/dashboard.html` - 主控制面盤（`/`）。
+* `frontend/history_explorer.html` - 期貨歷史資料查詢頁面（`/history`）。
+* `frontend/smc_backtest_ui.html` - OB 雷達回測平台（`/smc_backtest`）。
+* `frontend/live_terminal.html` - OB 雷達即時交易終端（`/live`）。
+* `frontend/orb_backtest_ui.html` - ORB 回測與最佳化平台（`/orb_backtest`）。
+* `frontend/orb_terminal.html` - ORB 即時交易終端（`/orb_terminal`）。
+* `frontend/trade_detail.html` / `frontend/orb_trade_detail.html` - OB 雷達與 ORB 單筆交易深度覆盤頁。
+* `docs/user_guide.md` - 完整使用與操作手冊。
 
 ---
 
-## 📖 使用與操作手冊
-
-我們為您準備了圖文並茂的詳細系統說明，其中包含實際運行畫面截圖與關鍵風控優化機制說明：
-👉 **[系統使用與操作手冊 (user_guide.md)](docs/user_guide.md)**
-
----
-
-## 📁 專案架構概覽
-
-* `run_order_block_ui.py` - **SMC 訂單塊專屬 Web UI 獨立啟動器**：自動尋找可用 Port 並開啟瀏覽器。
-* `run_sweep_fade_ui.py` - **SMC 假突破獵殺專屬 Web UI 獨立啟動器**。
-* `app/strategy/order_block.py` - **SMC 訂單塊策略核心**：`OrderBlockConfig`, `OrderBlockTracker`, `OrderBlockEngine`，支援 `max_lots` 口數限制與階梯出場。
-* `frontend/order_block_ui.html` - **SMC 訂單塊可視化平台前端**：內建 2 口最佳化策略快捷按鈕、資金曲線圖表與交易流水對帳表。
-* `scripts/backtest/run_order_block_backtest.py` - **SMC 訂單塊 CLI 獨立回測器**：支援格式化指標列印與現代化 HTML 報告生成。
-* `docs/user_guide.md` - **系統使用與操作手冊**：內嵌主控制面板、SMC 與 ORB 實時終端運行截圖之詳細圖文操作教學。
-* `app/strategy/orb_filters.py` - **ORB 突破過濾管道核心**：包含 `FilterConfig`, `FilterResult`, `VolumeSpikeFilter`, `MomentumFilter`, `VWAPFilter`, `OverExtensionFilter`, `ORBFilterPipeline`。
-* `app/main.py` - FastAPI 服務入口，設定靜態檔案伺服、API 路由，以及實時/重播 WebSocket 雙向推送與參數同步引擎。
-* `tx_backtest.py` - **回測與計算核心**：包含 MTF SMC 訊號引擎 (`TaiwanFuturesSMCEngine`)、`SMCBacktestSimulator`、`ORBBacktestSimulator`、多進程網格優化器 (`run_orb_parameter_optimization`) 與實時 ORB 計算模組。
-* `download_futures_data.py` - 數據下載層：資料庫表格初始化、自動斷點續傳補齊、K 線 Resample 聚合對齊。
-* `scheduler_manager.py` - 背景調度排程，管理 `APScheduler` 定時同步任務。
-* `frontend/dashboard.html` - 回測一體化控制面盤。
-* `frontend/live_terminal.html` - **SMC 實時看盤終端**：2x2 輕量圖表及訊號警報牆。
-* `frontend/orb_terminal.html` - **ORB 實時交易終端**：60/40 游標同步圖表、開盤區間畫線、Filter Pipeline 彈窗 Modal 與前端模擬交易中心。
-
----
-
-## 🔗 API 與 WebSocket 端點參考
+## 🔗 核心 API 與 WebSocket 端點
 
 | 方法 | 端點 | 說明 |
 | :--- | :--- | :--- |
-| `GET` | `/order_block` | 渲染 SMC 機構訂單塊 (Order Block) 專屬回測 Web UI [NEW] |
-| `POST` | `/api/order_block/backtest` | 執行 SMC 訂單塊量化回測（支援 `max_lots`、階梯 RR、時段過濾）[NEW] |
-| `GET` | `/sweep_fade` | 渲染 SMC 假突破反轉 (Sweep Fade) 專屬回測 Web UI [NEW] |
-| `GET` | `/` | 渲染 Web 一體化回測 Dashboard UI |
-| `GET` | `/live` | 渲染 SMC 實時看盤交易終端網頁 UI |
-| `GET` | `/orb_terminal` | 渲染 ORB 多時區實時交易終端網頁 UI |
-| `GET` | `/orb_trade_detail.html` | 渲染 ORB 獨立交易覆盤診斷對帳單頁面 |
-| `GET` | `/api/status` | 讀取 SQLite 整合狀況與 Shioaji 通訊狀況 |
-| `POST` | `/api/sync` | 背景手動異步觸發 Full-Sync 下載同步 |
-| `POST` | `/api/backtest` | 執行台指期雙時區 SMC 策略量化回測 |
-| `POST` | `/api/backtest/optimize` | 執行獨角獸策略的二維參數優化 |
-| `POST` | `/api/backtest/orb` | 執行台指期開盤區間突破 (ORB) 策略回測 |
-| `POST` | `/api/backtest/orb/optimize` | 執行並行多進程 ORB 網格最佳化優化 |
-| `WS` | `/api/live/ws` | **實時看盤 WebSocket 管道**，支援行情重播、模擬實時、Filter Pipeline 參數動態套用與 Shioaji 實時行情廣播 |
-| `GET` | `/api/logs` | 讀取日誌端點 |
+| `GET` | `/` | 渲染系統主控制面盤 UI |
+| `GET` | `/history` | 渲染期貨歷史資料查詢與結構分析 UI |
+| `GET` | `/smc_backtest` | 渲染 OB 觸及即時雷達 3 模型回測 UI |
+| `GET` | `/live` | 渲染 OB 觸及即時雷達三模型交易終端 UI |
+| `GET` | `/orb_backtest` | 渲染 ORB 策略量化回測與參數優化 UI |
+| `GET` | `/orb_terminal` | 渲染 ORB 開盤區間突破即時交易終端 UI |
+| `GET` | `/trade_detail` | 渲染 OB 雷達單筆交易深度覆盤頁 |
+| `GET` | `/orb_trade_detail` | 渲染 ORB 單筆交易深度覆盤頁 |
+| `GET` | `/api/status` | 查詢 SQLite 同步狀態與 Shioaji 連線狀況 |
+| `POST` | `/api/sync` | 觸發背景歷史行情下載同步 |
+| `GET` | `/api/logs` | 讀取系統與同步日誌 |
+| `GET` | `/api/history/meta` | 查詢可用期貨合約、各週期筆數與日期邊界 |
+| `GET` | `/api/history/kbars` | 查詢歷史 K 線、區間統計與選配指標 |
+| `POST` | `/api/ob-radar/backtest` | 執行單模式 OB 觸及雷達回測 |
+| `POST` | `/api/ob-radar/backtest/compare` | 一鍵對比三大 OB 雷達模型並產生排行榜 |
+| `POST` | `/api/backtest/orb` | 執行 ORB 策略回測（含 6 大濾網與 4 種停損） |
+| `POST` | `/api/backtest/orb/optimize` | 執行 ORB 自訂網格參數最佳化（上限 240 組） |
+| `GET` | `/api/backtest/trade_chart` | 取得單筆交易覆盤所需前後區間 K 線資料 |
+| `WS` | `/api/live/ws` | 即時看盤與歷史重播 WebSocket 通道（支援 `update_ob_radar_params` 與 `update_orb_params` 動態套用參數） |
 
 ---
 
