@@ -1,6 +1,10 @@
 @echo off
-setlocal
-cd /d "%~dp0"
+setlocal EnableExtensions
+chcp 65001 >nul
+
+set "PROJECT_DIR=%~dp0"
+if "%PROJECT_DIR:~-1%"=="\" set "PROJECT_DIR=%PROJECT_DIR:~0,-1%"
+cd /d "%PROJECT_DIR%"
 
 echo ======================================================================
 echo   Futures Data Downloader ^& SMC/ORB Backtest Pro Launcher
@@ -9,41 +13,61 @@ echo.
 
 set "PY_CMD="
 
-if exist ".venv\Scripts\python.exe" (
-    set "PY_CMD=.venv\Scripts\python.exe"
+if exist "%PROJECT_DIR%\.venv\Scripts\python.exe" (
+    set "PY_CMD=%PROJECT_DIR%\.venv\Scripts\python.exe"
     echo [INFO] Detected virtual environment: .venv
     goto :FOUND_PY
 )
 
-if exist "venv\Scripts\python.exe" (
-    set "PY_CMD=venv\Scripts\python.exe"
+if exist "%PROJECT_DIR%\venv\Scripts\python.exe" (
+    set "PY_CMD=%PROJECT_DIR%\venv\Scripts\python.exe"
     echo [INFO] Detected virtual environment: venv
     goto :FOUND_PY
 )
 
 where python >nul 2>&1
 if %errorlevel% equ 0 (
-    set "PY_CMD=python"
-    echo [INFO] Using system Python
+    python -c "import fastapi, uvicorn, shioaji" >nul 2>&1
+    if not errorlevel 1 (
+        set "PY_CMD=python"
+        echo [INFO] Using system Python with required packages installed.
+        goto :FOUND_PY
+    )
+)
+
+echo [INFO] Environment not set up yet. Starting one-click installer...
+echo.
+call "%PROJECT_DIR%\install.bat" --no-launch
+if errorlevel 1 (
+    echo.
+    echo [ERROR] Auto-installation failed. Please run install.bat manually.
+    echo.
+    pause
+    exit /b 1
+)
+
+if exist "%PROJECT_DIR%\.venv\Scripts\python.exe" (
+    set "PY_CMD=%PROJECT_DIR%\.venv\Scripts\python.exe"
+    echo [INFO] Using newly installed virtual environment: .venv
     goto :FOUND_PY
 )
 
-echo [ERROR] Python not found! Please install Python or setup .venv.
+echo [ERROR] Python environment is still unavailable after installation.
 echo.
 pause
 exit /b 1
 
 :FOUND_PY
-echo [INFO] Python interpreter: %PY_CMD%
-%PY_CMD% --version
+echo [INFO] Python interpreter: "%PY_CMD%"
+"%PY_CMD%" --version
 echo.
 
 :: Check .env configuration file
-if not exist ".env" (
-    if exist ".env.example" (
+if not exist "%PROJECT_DIR%\.env" (
+    if exist "%PROJECT_DIR%\.env.example" (
         echo [WARN] .env not found. Copying from .env.example...
-        copy ".env.example" ".env" >nul
-        echo [WARN] Created .env file. Please configure your Shioaji API credentials.
+        copy /Y "%PROJECT_DIR%\.env.example" "%PROJECT_DIR%\.env" >nul
+        echo [WARN] Created .env file. Please configure your Shioaji API keys in the web dashboard.
     )
 )
 
@@ -65,7 +89,7 @@ echo.
 start "" cmd /c "timeout /t 2 /nobreak >nul && start http://127.0.0.1:8000/"
 
 :: Launch FastAPI / Uvicorn server
-%PY_CMD% app/main.py
+"%PY_CMD%" app/main.py
 
 if %errorlevel% neq 0 (
     echo.
