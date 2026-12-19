@@ -58,32 +58,50 @@
 
 ## 🚀 快速安裝與啟動
 
-### 1. 安裝套件
+### 方式一：Windows 一鍵安裝（推薦，免預先安裝 Python）
+1. 下載並解壓本專案至任意資料夾（例如 `D:\Shioaji_job`）。
+2. 直接雙擊根目錄的 **`install.bat`**：
+   * 自動下載獨立版 `uv` 至專案內 `.tools\uv\`（不需管理員權限、不汙染系統環境）。
+   * 自動建立隔離的 **Python 3.12** 與 `.venv` 虛擬環境並安裝精簡相依套件。
+   * 驗證核心模組、自動產生 `.env`（若已存在則保留不覆寫）、建立桌面捷徑 **Futures SMC Pro** 並啟動伺服器與瀏覽器。
+3. 首次開啟瀏覽器主控台 `/` 時會自動彈出「**⚙️ 系統設定精靈**」：
+   * 直接在網頁填寫 **Shioaji API Key / Secret Key**、選擇運行環境（`simulation` / `production`），或貼上電腦中**既有的歷史 `.db` 資料庫路徑**。
+   * 儲存後會立即寫入 `.env` 並熱重連 Shioaji（無需手動編輯記事本或重啟程式）。
+4. **日常啟動**：雙擊桌面捷徑或 `start.bat`（若不小心直接先點 `start.bat`，也會自動偵測並呼叫 `install.bat` 完成安裝）。
+5. **修復或覆蓋更新**：未來更新程式後直接覆蓋檔案（請保留既有 `.env` 與 `.db`），再重跑一次 `install.bat` 即可安全同步套件且不會覆寫您的金鑰與歷史資料。
+
+### 方式二：開發者手動安裝
 ```bash
 pip install -r requirements.txt
+python app/main.py
 ```
 
-### 2. 設定 `.env` 環境變數
-參考專案根目錄的 `.env.example`，建立 `.env` 檔案：
+### `.env` 環境變數參考（也可直接由網頁「⚙️ 系統設定」維護）
+參考專案根目錄的 `.env.example`：
 
 ```ini
-# Shioaji API Credentials
+# Shioaji 永豐金證券 API 憑證（可留空，啟動後於網頁主控台「系統設定」填寫）
 SHIOAJI_API_KEY=your_shioaji_api_key_here
 SHIOAJI_SECRET_KEY=your_shioaji_secret_key_here
 
-# SQLite Database
+# SQLite 資料庫路徑（預設專案內 Shioaji.db，亦可填入既有 .db 絕對路徑）
 DB_NAME=Shioaji.db
 
-# Environment (simulation or production)
+# 運行環境（simulation 模擬環境 / production 正式環境）
 SHIOAJI_ENV=simulation
+
+# 首次歷史 K 線同步起始日（YYYY-MM-DD）
+DEFAULT_START_DATE=2024-01-01
+
+# 目標期貨連續合約代碼
+TARGET_CODE=TXFR1
 ```
 
-### 3. 啟動系統
-執行根目錄的 `start.bat`（或執行 `python app/main.py`）：
+### 啟動後頁面入口
 
 | 網址 | 頁面說明 |
 | :--- | :--- |
-| `http://127.0.0.1:8000/` | 主控制面盤（資料同步、API 狀態與各模組導覽） |
+| `http://127.0.0.1:8000/` | 主控制面盤（資料同步、API 狀態、設定精靈與各模組導覽） |
 | `http://127.0.0.1:8000/history` | 期貨歷史資料查詢與結構分析 |
 | `http://127.0.0.1:8000/smc_backtest` | OB 觸及即時雷達 · 3 模型回測系統 |
 | `http://127.0.0.1:8000/live` | OB 觸及即時雷達 · 三模型實時交易終端 |
@@ -96,8 +114,10 @@ SHIOAJI_ENV=simulation
 
 ## 📁 專案目錄架構
 
-* `start.bat` - Windows 一鍵啟動腳本（自動偵測虛擬環境、清理 Port 8000 並啟動伺服器）。
-* `app/main.py` - FastAPI 主服務與 `/api/live/ws` 即時／重播 WebSocket 廣播中心。
+* `install.bat` - Windows 一鍵安裝／修復腳本（自動下載本地版 `uv`、建立隔離 Python 3.12 `.venv`、安裝套件、建立桌面捷徑，保留既有 `.env` 與資料庫）。
+* `start.bat` - Windows 日常啟動腳本（自動偵測 `.venv`，未安裝時自動觸發 `install.bat`，清理 Port 8000 並啟動伺服器）。
+* `app/main.py` - FastAPI 主服務、系統設定精靈 API 與 `/api/live/ws` 即時／重播 WebSocket 廣播中心。
+* `app/settings_service.py` - `.env` 安全讀寫（Secret Key 遮罩）、SQLite 資料庫檢查與設定狀態服務。
 * `app/history_service.py` - 歷史 K 線查詢、盤別過濾與指標計算服務。
 * `app/strategy/ob_radar_backtest.py` - OB 觸及即時雷達 3 模型回測引擎（`OBRadarConfig`, `OBRadarBacktester`）。
 * `app/strategy/order_block.py` - 多時區 Order Block 偵測核心（`OrderBlockTracker`）。
@@ -130,7 +150,10 @@ SHIOAJI_ENV=simulation
 | `GET` | `/orb_terminal` | 渲染 ORB 開盤區間突破即時交易終端 UI |
 | `GET` | `/trade_detail` | 渲染 OB 雷達單筆交易深度覆盤頁 |
 | `GET` | `/orb_trade_detail` | 渲染 ORB 單筆交易深度覆盤頁 |
-| `GET` | `/api/status` | 查詢 SQLite 同步狀態與 Shioaji 連線狀況 |
+| `GET` | `/api/status` | 查詢 SQLite 同步狀態、Shioaji 連線狀況與首次設定提示 |
+| `GET` | `/api/settings` | 取得系統設定狀態（Secret Key 遮罩）與資料庫資訊 |
+| `POST` | `/api/settings/inspect-db` | 檢查指定 SQLite 資料庫路徑有效性與 1K 筆數 |
+| `POST` | `/api/settings` | 儲存設定至 `.env`、初始化資料表並熱重連 Shioaji |
 | `POST` | `/api/sync` | 觸發背景歷史行情下載同步 |
 | `GET` | `/api/logs` | 讀取系統與同步日誌 |
 | `GET` | `/api/history/meta` | 查詢可用期貨合約、各週期筆數與日期邊界 |

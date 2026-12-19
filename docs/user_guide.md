@@ -34,32 +34,30 @@ flowchart LR
 
 ## 🚀 1. 3 分鐘快速啟動與環境設定
 
-### 1.1 設定 `.env` 環境變數
-首次部署請複製專案根目錄的 `.env.example` 為 `.env`，依需求填入設定：
+### 1.1 一鍵安裝（免預先安裝 Python）
+1. 下載並解壓本專案至任意資料夾後，直接雙擊根目錄的 **`install.bat`**：
+   - 自動下載獨立版 `uv` 至專案內 `.tools\uv\`（**不需要系統管理員權限**，也不會更動您電腦原有的 Python 環境）。
+   - 自動建立隔離的 **Python 3.12** 與 `.venv` 虛擬環境，安裝全部相依套件並驗證核心模組。
+   - 若 `.env` 尚未存在會自動從 `.env.example` 建立；**若已存在則保留不覆寫**。
+   - 自動在桌面建立 **Futures SMC Pro** 捷徑，並立即啟動伺服器與瀏覽器。
+2. 日後只需雙擊桌面捷徑或根目錄的 `start.bat` 即可啟動（若首次直接誤點 `start.bat`，也會自動先呼叫 `install.bat` 完成安裝）。
 
-```ini
-# Shioaji 永豐金證券 API 憑證（僅歷史重播與模擬看盤可先保留預設）
-SHIOAJI_API_KEY=your_shioaji_api_key_here
-SHIOAJI_SECRET_KEY=your_shioaji_secret_key_here
+> [!TIP]
+> **覆蓋更新與修復環境**：未來下載新版程式覆蓋原資料夾時（保留您的 `.env` 與 `.db`），再次雙擊 `install.bat` 即可安全更新套件，不會遺失任何 API 金鑰與歷史資料。
 
-# SQLite 資料庫路徑（建議明確指定，可填相對路徑 Shioaji.db 或絕對路徑）
-DB_NAME=Shioaji.db
-
-# 運行環境（simulation 或 production）
-SHIOAJI_ENV=simulation
-```
+### 1.2 透過網頁「⚙️ 系統設定精靈」完成設定
+首次開啟主控台 `http://127.0.0.1:8000/` 時，若尚未設定 API 金鑰，系統會自動彈出 **⚙️ 系統設定精靈**（日後也可隨時點擊右上角「⚙️ 系統設定」開啟）：
+- **Shioaji API Key / Secret Key**：輸入永豐金證券 API 金鑰（金鑰僅儲存於本機 `.env`，頁面回讀時自動遮罩保護）。
+- **運行環境**：建議新手先選 `simulation`（模擬環境），確認流程熟悉後再切換為 `production`（正式環境）。
+- **SQLite 資料庫路徑 (`DB_NAME`)**：預設為 `Shioaji.db`（不存在會自動建立空白庫）；若電腦中已有舊資料庫，可直接貼上完整 `.db` 路徑並點擊「**🔍 檢查路徑**」確認 1K 資料筆數後直接沿用。
+- **首次歷史同步起始日**：預設 `2024-01-01`。
+- 點擊「**💾 儲存並連線 Shioaji**」後，系統會自動寫入 `.env`、初始化資料表並立即熱重連 Shioaji（**無需手動編輯記事本或重啟伺服器**）。
 
 > [!NOTE]
-> 未填入有效 `SHIOAJI_API_KEY` / `SHIOAJI_SECRET_KEY` 時，系統仍可使用「歷史行情重播」、「模擬看盤」與全部「歷史回測／最佳化」功能；僅點擊「🟢 啟動 Shioaji 實盤」時需要完成 API 登入。
-
-### 1.2 啟動伺服器
-直接雙擊專案根目錄的 `start.bat`：
-1. 自動偵測 `.venv`、`venv` 或系統 Python 環境。
-2. 自動檢查並清理佔用 Port `8000` 的殘留程序。
-3. 啟動 FastAPI / Uvicorn 伺服器（`http://127.0.0.1:8000/`）並自動開啟瀏覽器前往主控台。
+> 未填入有效 `SHIOAJI_API_KEY` / `SHIOAJI_SECRET_KEY` 時，可點擊「先略過，稍後再設定」，系統仍可使用「歷史行情重播」、「模擬看盤」與全部「歷史回測／最佳化」功能；僅即時同步與點擊「🟢 啟動 Shioaji 實盤」時需要完成 API 登入。
 
 ### 1.3 同步歷史 K 線資料庫
-啟動後於主控台 `/` 點擊資料同步功能，系統會將 `TXFR1` 的 `futures1k`、`futures5k`、`futures15k`、`futures60k`、`futures1d` 寫入 SQLite，供後續回測與即時終端多週期暖機使用。
+連線成功後，於主控台 `/` 的引導橫幅或點擊「**⚡ 一鍵下載與同步**」，系統會將 `TXFR1` 的 `futures1k`、`futures5k`、`futures15k`、`futures30k`、`futures60k`、`futures1d` 寫入 SQLite，供後續回測與即時終端多週期暖機使用。
 
 ---
 
