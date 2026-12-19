@@ -14,7 +14,35 @@ logger = logging.getLogger(__name__)
 
 # Load Environment Variables
 load_dotenv()
+PLACEHOLDER_KEYS = {"", "your_shioaji_api_key_here", "your_shioaji_secret_key_here"}
 DB_NAME = os.getenv("DB_NAME", "Shioaji.db")
+
+
+def get_db_name() -> str:
+    """Dynamically returns the configured SQLite database path from environment."""
+    return os.getenv("DB_NAME", "Shioaji.db").strip() or "Shioaji.db"
+
+
+def reload_db_name() -> str:
+    """Updates module-level DB_NAME cache from current environment and returns it."""
+    global DB_NAME
+    DB_NAME = get_db_name()
+    return DB_NAME
+
+
+def is_simulation_env() -> bool:
+    """Determines whether Shioaji should run in simulation mode.
+
+    Prefers SHIOAJI_ENV ('production' -> False, otherwise True).
+    Falls back to legacy SHIOAJI_SIMULATION ('false'/'0'/'no' -> False, otherwise True).
+    """
+    env_val = os.getenv("SHIOAJI_ENV")
+    if env_val is not None and env_val.strip() != "":
+        return env_val.strip().lower() != "production"
+
+    sim_val = os.getenv("SHIOAJI_SIMULATION", "True").strip().lower()
+    return sim_val not in ("false", "0", "no")
+
 
 def get_db_connection() -> sqlite3.Connection:
     """Returns a SQLite connection with timeout for busy handling.
@@ -22,12 +50,13 @@ def get_db_connection() -> sqlite3.Connection:
     Returns:
         sqlite3.Connection: Database connection.
     """
-    db_path = Path(DB_NAME)
+    db_name = reload_db_name()
+    db_path = Path(db_name)
     # Ensure parent dir exists if relative or absolute contains slashes
     if db_path.parent != Path("."):
          db_path.parent.mkdir(parents=True, exist_ok=True)
          
-    conn = sqlite3.connect(DB_NAME, timeout=30.0)
+    conn = sqlite3.connect(db_name, timeout=30.0)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -360,29 +389,39 @@ def download_kbars(api, contract, start_date: str, end_date: str) -> dict:
 
 import shioaji as sj
 
-def get_shioaji_client():
-    """Initializes and logs into Shioaji client using .env credentials.
+def connect_shioaji():
+    """Initializes and logs into Shioaji client using current environment credentials.
 
     Returns:
-        shioaji.Shioaji: Logged in client, or None if failed.
+        tuple[Optional[shioaji.Shioaji], Optional[str]]: (api client or None, error message or None).
     """
-    api_key = os.getenv("SHIOAJI_API_KEY")
-    secret_key = os.getenv("SHIOAJI_SECRET_KEY")
-    simulation = os.getenv("SHIOAJI_SIMULATION", "True") == "True"
+    api_key = (os.getenv("SHIOAJI_API_KEY") or "").strip()
+    secret_key = (os.getenv("SHIOAJI_SECRET_KEY") or "").strip()
+    simulation = is_simulation_env()
 
-    if not api_key or not secret_key:
-        logger.error("SHIOAJI_API_KEY or SHIOAJI_SECRET_KEY missing in .env")
-        return None
+    if api_key in PLACEHOLDER_KEYS or secret_key in PLACEHOLDER_KEYS:
+        logger.info("尚未設定 Shioaji API 金鑰，以離線模式啟動。")
+        return None, "尚未設定 Shioaji API 金鑰"
 
     try:
         logger.info(f"Initializing Shioaji (Simulation={simulation})...")
         api = sj.Shioaji(simulation=simulation)
         api.login(api_key, secret_key)
         logger.info("Shioaji Login Successful.")
-        return api
+        return api, None
     except Exception as e:
         logger.error(f"Shioaji Login Failed: {e}")
-        return None
+        return None, str(e)
+
+
+def get_shioaji_client():
+    """Initializes and logs into Shioaji client using .env credentials.
+
+    Returns:
+        shioaji.Shioaji: Logged in client, or None if failed.
+    """
+    api, _ = connect_shioaji()
+    return api
 
 def sync_to_latest(api, contract) -> dict:
     """Synchronizes K-lines from the last known timestamp up to today.

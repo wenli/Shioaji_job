@@ -54,7 +54,16 @@ def start_scheduler(api):
         logger.error(f"Failed to start scheduler: {e}")
 
 def stop_scheduler():
-    """Stops the scheduler safely."""
+    """Stops the scheduler safely and replaces it with a fresh instance for reuse."""
+    global scheduler
     if scheduler.running:
-        scheduler.shutdown()
+        scheduler.shutdown(wait=False)
         logger.info("Scheduler stopped.")
+    scheduler = BackgroundScheduler()
+
+
+def restart_scheduler(api):
+    """Safely stops any active scheduler and starts a new one when api is provided."""
+    stop_scheduler()
+    if api is not None:
+        start_scheduler(api)
