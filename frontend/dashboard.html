@@ -854,6 +854,160 @@
             box-shadow: 0 0 15px rgba(192, 132, 252, 0.35);
             transform: translateY(-2px);
         }
+
+        .settings-btn {
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-color);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            cursor: pointer;
+            font-family: inherit;
+        }
+
+        .settings-btn:hover {
+            background: rgba(88, 166, 255, 0.16);
+            border-color: var(--accent-color);
+            box-shadow: 0 0 15px rgba(88, 166, 255, 0.25);
+            transform: translateY(-2px);
+        }
+
+        /* Onboarding Banner */
+        .onboarding-banner {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+            padding: 16px 20px;
+            border-radius: 14px;
+            margin-bottom: 24px;
+            border: 1px solid rgba(251, 191, 36, 0.35);
+            background: rgba(251, 191, 36, 0.08);
+            color: #fef3c7;
+            font-size: 0.92rem;
+            line-height: 1.5;
+        }
+
+        .onboarding-banner.ready {
+            border-color: rgba(63, 185, 80, 0.35);
+            background: rgba(63, 185, 80, 0.09);
+            color: #dcfce7;
+        }
+
+        .onboarding-banner .banner-action {
+            width: auto;
+            padding: 9px 18px;
+            font-size: 0.88rem;
+            white-space: nowrap;
+        }
+
+        /* Settings Wizard Modal */
+        .settings-modal-card {
+            max-width: 600px;
+            max-height: 92vh;
+            overflow-y: auto;
+        }
+
+        .settings-form {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .settings-hint {
+            font-size: 0.78rem;
+            color: #8b949e;
+            line-height: 1.45;
+        }
+
+        .input-inline-row {
+            display: flex;
+            gap: 8px;
+            align-items: stretch;
+        }
+
+        .input-inline-row input {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .btn-inline {
+            width: auto;
+            padding: 0 14px;
+            font-size: 0.85rem;
+            white-space: nowrap;
+            border-radius: 8px;
+        }
+
+        .db-inspect-box {
+            display: none;
+            padding: 10px 12px;
+            border-radius: 8px;
+            font-size: 0.82rem;
+            line-height: 1.5;
+            border: 1px solid var(--border-color);
+            background: rgba(0, 0, 0, 0.3);
+        }
+
+        .db-inspect-box.ok {
+            display: block;
+            border-color: rgba(63, 185, 80, 0.4);
+            color: #86efac;
+        }
+
+        .db-inspect-box.warn {
+            display: block;
+            border-color: rgba(251, 191, 36, 0.4);
+            color: #fde68a;
+        }
+
+        .db-inspect-box.err {
+            display: block;
+            border-color: rgba(248, 81, 73, 0.45);
+            color: #fca5a5;
+        }
+
+        .settings-feedback {
+            display: none;
+            padding: 12px 14px;
+            border-radius: 10px;
+            font-size: 0.88rem;
+            line-height: 1.5;
+            margin-top: 4px;
+        }
+
+        .settings-feedback.success {
+            display: block;
+            background: rgba(63, 185, 80, 0.12);
+            border: 1px solid rgba(63, 185, 80, 0.35);
+            color: #bbf7d0;
+        }
+
+        .settings-feedback.warning {
+            display: block;
+            background: rgba(251, 191, 36, 0.12);
+            border: 1px solid rgba(251, 191, 36, 0.35);
+            color: #fde68a;
+        }
+
+        .settings-feedback.error {
+            display: block;
+            background: rgba(248, 81, 73, 0.12);
+            border: 1px solid rgba(248, 81, 73, 0.35);
+            color: #fecaca;
+        }
+
+        .settings-actions {
+            display: flex;
+            gap: 12px;
+            margin-top: 8px;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+        }
+
+        .settings-actions .btn {
+            width: auto;
+            min-width: 150px;
+        }
     </style>
 </head>
 <body>
@@ -865,7 +1019,7 @@
                 <h1>Futures SMC Pro</h1>
                 <p style="color: #8b949e; font-size: 0.9rem; margin-top: 4px;">商品代號: <span id="target-code" style="color: #fff; font-weight: bold;">...</span></p>
             </div>
-            <div class="header-controls" style="display: flex; align-items: center; gap: 15px;">
+            <div class="header-controls" style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
                 <div class="nav-btn-group" style="display: flex; gap: 12px; flex-wrap: wrap;">
                     <a href="/smc_backtest" target="_blank" class="nav-btn smc-nav-btn">📊 SMC 專業回測</a>
                     <a href="/orb_backtest" target="_blank" class="nav-btn orb-nav-btn">🚀 ORB 專業回測</a>
@@ -873,6 +1027,7 @@
                     <a href="/live" target="_blank" class="nav-btn smc-nav-btn">⚡ SMC 實時終端</a>
                     <a href="/orb_terminal" target="_blank" class="nav-btn orb-nav-btn">🎯 ORB 實時終端</a>
                 </div>
+                <button type="button" id="btn-open-settings" class="nav-btn settings-btn">⚙️ 系統設定</button>
                 <div class="status-badge">
                     <div class="status-dot" id="status-dot"></div>
                     <span id="status-text">Disconnected</span>
@@ -887,6 +1042,12 @@
 
         <!-- ==================== TAB 1: DOWNLOADER ==================== -->
         <div id="downloader-tab" class="tab-content active">
+            <!-- Onboarding Banner -->
+            <div id="onboarding-banner" class="onboarding-banner">
+                <span id="onboarding-banner-text"></span>
+                <button type="button" id="onboarding-banner-btn" class="btn btn-primary banner-action"></button>
+            </div>
+
             <!-- Stats Grid -->
             <div class="downloader-grid">
                 <div class="downloader-card"><div class="downloader-card-type">1K</div><div class="downloader-card-val" id="val-1k">Loading...</div></div>
@@ -914,6 +1075,68 @@
         </div>
     </div>
 
+    <!-- Settings Wizard Modal -->
+    <div id="settings-modal" class="modal-overlay" aria-hidden="true">
+        <div class="modal-card settings-modal-card">
+            <div class="modal-header">
+                <div class="modal-title">⚙️ 系統設定精靈</div>
+                <button type="button" id="btn-close-settings" class="modal-close" aria-label="關閉">&times;</button>
+            </div>
+            <form id="settings-form" class="settings-form">
+                <p class="settings-hint">
+                    填入永豐金 Shioaji API 金鑰即可即時連線並同步歷史行情；若暫無金鑰，也可先略過或直接指定電腦中既有的 SQLite (<code>.db</code>) 資料庫進行回測與重播。
+                </p>
+
+                <div class="form-group">
+                    <label for="setting-api-key">Shioaji API Key</label>
+                    <input type="text" id="setting-api-key" placeholder="輸入 Shioaji API Key（可先留空）" autocomplete="off">
+                </div>
+
+                <div class="form-group">
+                    <label for="setting-secret-key">Shioaji Secret Key</label>
+                    <div class="input-inline-row">
+                        <input type="password" id="setting-secret-key" placeholder="輸入 Shioaji Secret Key（可先留空）" autocomplete="new-password">
+                        <button type="button" id="btn-toggle-secret" class="btn btn-secondary btn-inline">顯示</button>
+                    </div>
+                    <span id="secret-key-hint" class="settings-hint"></span>
+                </div>
+
+                <div class="form-group">
+                    <label for="setting-env">運行環境</label>
+                    <select id="setting-env">
+                        <option value="simulation">模擬環境（simulation，新手推薦）</option>
+                        <option value="production">正式實盤環境（production）</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="setting-db-name">SQLite 資料庫路徑 (DB_NAME)</label>
+                    <div class="input-inline-row">
+                        <input type="text" id="setting-db-name" placeholder="Shioaji.db 或 C:\path\to\existing.db">
+                        <button type="button" id="btn-inspect-db" class="btn btn-secondary btn-inline">🔍 檢查路徑</button>
+                    </div>
+                    <span class="settings-hint">預設於專案內自動建立 <code>Shioaji.db</code>；可直接貼上既有的 <code>.db</code> 完整路徑沿用歷史資料。</span>
+                    <div id="db-inspect-result" class="db-inspect-box"></div>
+                </div>
+
+                <div class="form-group">
+                    <label for="setting-start-date">首次歷史同步起始日</label>
+                    <input type="date" id="setting-start-date" value="2024-01-01">
+                </div>
+
+                <div id="settings-feedback" class="settings-feedback"></div>
+
+                <div class="settings-actions">
+                    <button type="button" id="btn-skip-settings" class="btn btn-secondary">先略過，稍後再設定</button>
+                    <button type="submit" id="btn-save-settings" class="btn btn-primary">
+                        <span class="spinner" id="save-settings-spinner"></span>
+                        <span id="save-settings-text">💾 儲存並連線 Shioaji</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <script>
         // DOM Elements
         const statusText = document.getElementById('status-text');
@@ -921,6 +1144,31 @@
         const targetCode = document.getElementById('target-code');
         const consoleOutput = document.getElementById('console-output');
         const btnSync = document.getElementById('btn-sync');
+
+        // Onboarding & Settings Modal Elements
+        const onboardingBanner = document.getElementById('onboarding-banner');
+        const onboardingBannerText = document.getElementById('onboarding-banner-text');
+        const onboardingBannerBtn = document.getElementById('onboarding-banner-btn');
+        const settingsModal = document.getElementById('settings-modal');
+        const settingsForm = document.getElementById('settings-form');
+        const btnOpenSettings = document.getElementById('btn-open-settings');
+        const btnCloseSettings = document.getElementById('btn-close-settings');
+        const btnSkipSettings = document.getElementById('btn-skip-settings');
+        const btnSaveSettings = document.getElementById('btn-save-settings');
+        const saveSettingsSpinner = document.getElementById('save-settings-spinner');
+        const saveSettingsText = document.getElementById('save-settings-text');
+        const settingApiKey = document.getElementById('setting-api-key');
+        const settingSecretKey = document.getElementById('setting-secret-key');
+        const btnToggleSecret = document.getElementById('btn-toggle-secret');
+        const secretKeyHint = document.getElementById('secret-key-hint');
+        const settingEnv = document.getElementById('setting-env');
+        const settingDbName = document.getElementById('setting-db-name');
+        const btnInspectDb = document.getElementById('btn-inspect-db');
+        const dbInspectResult = document.getElementById('db-inspect-result');
+        const settingStartDate = document.getElementById('setting-start-date');
+        const settingsFeedback = document.getElementById('settings-feedback');
+
+        let wizardChecked = false;
         
         // Log Writer
         function appendLog(message, type = 'info') {
@@ -930,6 +1178,117 @@
             line.textContent = `[${time}] ${message}`;
             consoleOutput.appendChild(line);
             consoleOutput.scrollTop = consoleOutput.scrollHeight;
+        }
+
+        function updateOnboardingBanner(data) {
+            const isOnline = data.status === 'Online';
+            const hasData = Boolean(data.has_data);
+            const needsSetup = Boolean(data.needs_setup);
+
+            if (hasData) {
+                onboardingBanner.style.display = 'none';
+                return;
+            }
+
+            onboardingBanner.style.display = 'flex';
+            if (needsSetup) {
+                onboardingBanner.className = 'onboarding-banner';
+                onboardingBannerText.textContent = '尚未設定 Shioaji API 金鑰，請開啟設定精靈填寫金鑰，或指定電腦中既有的歷史 .db 資料庫。';
+                onboardingBannerBtn.textContent = '⚙️ 開啟設定精靈';
+                onboardingBannerBtn.onclick = () => openSettingsModal();
+            } else if (isOnline) {
+                onboardingBanner.className = 'onboarding-banner ready';
+                onboardingBannerText.textContent = 'Shioaji 已連線成功！目前資料庫為空，建議立即同步歷史 K 線以啟用回測與即時終端。';
+                onboardingBannerBtn.textContent = '⚡ 立即同步歷史 K 線';
+                onboardingBannerBtn.onclick = () => triggerManualSync();
+            } else {
+                onboardingBanner.className = 'onboarding-banner';
+                onboardingBannerText.textContent = 'Shioaji 目前尚未連線且資料庫為空，請檢查設定精靈中的 API 金鑰與運行環境。';
+                onboardingBannerBtn.textContent = '⚙️ 檢查系統設定';
+                onboardingBannerBtn.onclick = () => openSettingsModal();
+            }
+        }
+
+        function renderDbInspect(info) {
+            if (!info) {
+                dbInspectResult.className = 'db-inspect-box';
+                dbInspectResult.textContent = '';
+                return;
+            }
+            if (!info.valid_sqlite) {
+                dbInspectResult.className = 'db-inspect-box err';
+                dbInspectResult.textContent = `❌ ${info.error || '無效的資料庫路徑'}`;
+            } else if (!info.exists) {
+                dbInspectResult.className = 'db-inspect-box warn';
+                dbInspectResult.textContent = `🆕 檔案尚未存在，儲存後將自動建立新空白資料庫：${info.path}`;
+            } else {
+                dbInspectResult.className = 'db-inspect-box ok';
+                const latestText = info.latest_1k ? `，最新：${info.latest_1k}` : '';
+                dbInspectResult.textContent = `✅ 有效 SQLite（${info.size_mb} MB，1K 共 ${Number(info.row_count_1k || 0).toLocaleString()} 筆${latestText}）`;
+            }
+        }
+
+        function setSettingsFeedback(type, message, showSyncBtn = false) {
+            settingsFeedback.className = `settings-feedback ${type}`;
+            settingsFeedback.innerHTML = '';
+            const msgEl = document.createElement('div');
+            msgEl.textContent = message;
+            settingsFeedback.appendChild(msgEl);
+
+            if (showSyncBtn) {
+                const syncBtn = document.createElement('button');
+                syncBtn.type = 'button';
+                syncBtn.className = 'btn btn-primary banner-action';
+                syncBtn.style.marginTop = '10px';
+                syncBtn.textContent = '⚡ 立即同步歷史 K 線';
+                syncBtn.addEventListener('click', async () => {
+                    closeSettingsModal();
+                    await triggerManualSync();
+                });
+                settingsFeedback.appendChild(syncBtn);
+            }
+        }
+
+        async function loadSettingsForm() {
+            const res = await fetch('/api/settings');
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+            const data = await res.json();
+            settingApiKey.value = data.api_key || '';
+            settingSecretKey.value = '';
+            if (data.has_secret_key) {
+                settingSecretKey.placeholder = `已設定 (${data.secret_key_masked})，留空維持不變`;
+                secretKeyHint.textContent = `目前已有儲存的 Secret Key（${data.secret_key_masked}），如不更換可留空。`;
+            } else {
+                settingSecretKey.placeholder = '輸入 Shioaji Secret Key（可先留空）';
+                secretKeyHint.textContent = '金鑰僅儲存在本機專案資料夾的 .env 檔案中。';
+            }
+            settingEnv.value = data.shioaji_env || 'simulation';
+            settingDbName.value = data.db_name || 'Shioaji.db';
+            settingStartDate.value = data.default_start_date || '2024-01-01';
+            renderDbInspect(data.db_info);
+            return data;
+        }
+
+        async function openSettingsModal() {
+            settingsFeedback.className = 'settings-feedback';
+            settingsFeedback.innerHTML = '';
+            settingsModal.classList.add('active');
+            settingsModal.setAttribute('aria-hidden', 'false');
+            try {
+                await loadSettingsForm();
+            } catch (err) {
+                setSettingsFeedback('error', `讀取設定失敗：${err.message}`);
+            }
+        }
+
+        function closeSettingsModal(markDismissed = false) {
+            settingsModal.classList.remove('active');
+            settingsModal.setAttribute('aria-hidden', 'true');
+            if (markDismissed) {
+                sessionStorage.setItem('setup_wizard_dismissed', '1');
+            }
         }
 
         // Polling Sync Status
@@ -957,7 +1316,19 @@
                         el.textContent = val;
                         if (val !== "No Data") {
                              el.style.color = "#fff";
+                        } else {
+                             el.style.color = "#8b949e";
                         }
+                    }
+                }
+
+                updateOnboardingBanner(data);
+
+                // First-time auto popup when credentials are not configured yet
+                if (!wizardChecked) {
+                    wizardChecked = true;
+                    if (data.needs_setup && sessionStorage.getItem('setup_wizard_dismissed') !== '1') {
+                        openSettingsModal();
                     }
                 }
             } catch (err) {
@@ -966,7 +1337,7 @@
         }
 
         // Download Sync Trigger
-        btnSync.addEventListener('click', async () => {
+        async function triggerManualSync() {
             appendLog('手動背景同步已觸發，請稍候...', 'info');
             btnSync.disabled = true;
             btnSync.style.opacity = '0.6';
@@ -974,7 +1345,16 @@
             try {
                 const res = await fetch('/api/sync', { method: 'POST' });
                 const data = await res.json();
+                if (!res.ok) {
+                    const detail = data.detail || `HTTP ${res.status}`;
+                    appendLog(`手動同步失敗: ${detail}`, 'error');
+                    if (res.status === 503) {
+                        appendLog('提示：請點擊右上角「⚙️ 系統設定」填寫 Shioaji API 金鑰並完成連線。', 'warning');
+                    }
+                    return;
+                }
                 appendLog(data.message, 'success');
+                setTimeout(fetchStatus, 2500);
             } catch (err) {
                 appendLog(`手動同步失敗: ${err.message}`, 'error');
             } finally {
@@ -982,6 +1362,101 @@
                     btnSync.disabled = false;
                     btnSync.style.opacity = '1';
                 }, 3000);
+            }
+        }
+
+        btnSync.addEventListener('click', triggerManualSync);
+
+        // Settings Modal Events
+        btnOpenSettings.addEventListener('click', openSettingsModal);
+        btnCloseSettings.addEventListener('click', () => closeSettingsModal(true));
+        btnSkipSettings.addEventListener('click', () => closeSettingsModal(true));
+        settingsModal.addEventListener('click', (e) => {
+            if (e.target === settingsModal) {
+                closeSettingsModal(true);
+            }
+        });
+
+        btnToggleSecret.addEventListener('click', () => {
+            const isHidden = settingSecretKey.type === 'password';
+            settingSecretKey.type = isHidden ? 'text' : 'password';
+            btnToggleSecret.textContent = isHidden ? '隱藏' : '顯示';
+        });
+
+        btnInspectDb.addEventListener('click', async () => {
+            btnInspectDb.disabled = true;
+            try {
+                const res = await fetch('/api/settings/inspect-db', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ db_name: settingDbName.value.trim() || 'Shioaji.db' }),
+                });
+                const data = await res.json();
+                renderDbInspect(data);
+            } catch (err) {
+                renderDbInspect({ valid_sqlite: false, error: `檢查失敗：${err.message}` });
+            } finally {
+                btnInspectDb.disabled = false;
+            }
+        });
+
+        settingsForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            btnSaveSettings.disabled = true;
+            saveSettingsSpinner.style.display = 'inline-block';
+            saveSettingsText.textContent = '儲存並連線中...';
+            settingsFeedback.className = 'settings-feedback';
+
+            try {
+                const payload = {
+                    api_key: settingApiKey.value.trim(),
+                    secret_key: settingSecretKey.value.trim(),
+                    shioaji_env: settingEnv.value,
+                    db_name: settingDbName.value.trim() || 'Shioaji.db',
+                    default_start_date: settingStartDate.value || '2024-01-01',
+                    reconnect: true,
+                };
+                const res = await fetch('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    setSettingsFeedback('error', `儲存失敗：${data.detail || `HTTP ${res.status}`}`);
+                    appendLog(`設定儲存失敗: ${data.detail || res.status}`, 'error');
+                    return;
+                }
+
+                renderDbInspect(data.db_info);
+                if (data.has_secret_key) {
+                    settingSecretKey.value = '';
+                    settingSecretKey.placeholder = `已設定 (${data.secret_key_masked})，留空維持不變`;
+                    secretKeyHint.textContent = `目前已有儲存的 Secret Key（${data.secret_key_masked}），如不更換可留空。`;
+                }
+
+                const dbEmpty = !data.db_info || Number(data.db_info.row_count_1k || 0) === 0;
+                if (data.connected) {
+                    sessionStorage.setItem('setup_wizard_dismissed', '1');
+                    setSettingsFeedback('success', `✅ ${data.message}`, dbEmpty);
+                    appendLog(data.message, 'success');
+                } else if (data.login_error) {
+                    setSettingsFeedback('warning', `⚠️ ${data.message} 原因：${data.login_error}`);
+                    appendLog(`${data.message} (${data.login_error})`, 'warning');
+                } else {
+                    sessionStorage.setItem('setup_wizard_dismissed', '1');
+                    setSettingsFeedback('success', `ℹ️ ${data.message}`);
+                    appendLog(data.message, 'info');
+                }
+
+                await fetchStatus();
+            } catch (err) {
+                setSettingsFeedback('error', `連線請求失敗：${err.message}`);
+                appendLog(`設定更新失敗: ${err.message}`, 'error');
+            } finally {
+                btnSaveSettings.disabled = false;
+                saveSettingsSpinner.style.display = 'none';
+                saveSettingsText.textContent = '💾 儲存並連線 Shioaji';
             }
         });
 

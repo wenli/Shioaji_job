@@ -18,6 +18,7 @@ import sqlite3
 from typing import Optional
 from app.strategy.orb_filters import FilterConfig
 from app import history_service
+from app import settings_service
 from app.strategy import ob_radar_backtest as ob_radar
 from app.realtime.ob_radar_live import (
     OBRadarLiveEngine,
@@ -28,7 +29,7 @@ from app.realtime.ob_radar_live import (
 
 def get_db_path() -> str:
     """Return configured database path (configured via DB_NAME in .env or fallback)."""
-    db_path = dfd.DB_NAME
+    db_path = dfd.get_db_name()
     if not os.path.exists(db_path):
         fallback_path = r"C:\Intel\TW_Stock_K-Line_Chart\SK.db"
         if os.path.exists(fallback_path):
@@ -65,13 +66,14 @@ async def lifespan(app: FastAPI):
         logger.exception(f"Failed to auto-initialize SQLite database: {e}")
 
     # 1. Initialize Shioaji Client
+    app.state.api = None
     api = dfd.get_shioaji_client()
     if api:
         app.state.api = api
         # 2. Start Background Scheduler
         sm.start_scheduler(api)
     else:
-        logger.error("Lifespan could not login to Shioaji. Scheduler did not start.")
+        logger.warning("Lifespan running in offline mode (Shioaji not logged in). Scheduler did not start.")
         
     yield
     # 3. Shutdown Scheduler
@@ -107,20 +109,24 @@ def get_status():
         else:
              formatted_ts = "No Data"
         stats[iv] = formatted_ts
-        
+
+    connected = getattr(app.state, "api", None) is not None
+    public_settings = settings_service.get_public_settings()
     return {
-        "status": "Online" if hasattr(app.state, 'api') else "Offline/Unlogged",
+        "status": "Online" if connected else "Offline/Unlogged",
         "code": code,
-        "sync_stats": stats
+        "sync_stats": stats,
+        "needs_setup": public_settings["needs_setup"],
+        "db_path": get_db_path(),
+        "has_data": stats.get("1k") != "No Data",
     }
 
 @app.post("/api/sync")
 def trigger_sync(background_tasks: BackgroundTasks):
     """Triggers a One-Key Sync manual backup in the background."""
-    if not hasattr(app.state, 'api'):
-         raise HTTPException(status_code=503, detail="Shioaji API is not logged in.")
-         
-    api = app.state.api
+    api = getattr(app.state, "api", None)
+    if api is None:
+         raise HTTPException(status_code=503, detail="Shioaji API 尚未登入，請先於右上角「系統設定」填寫金鑰並連線。")
     code = os.getenv("TARGET_CODE", "TXFR1")
     
     try:
@@ -143,11 +149,130 @@ def get_logs():
     # In a fully-blown setting, tail logs.txt
     return {"logs": "Logging streams will output to console/FastAPI console stream."}
 
+
 # ==============================================================================
-# SMC Backtest & Optimization API
+# System Settings Wizard API
 # ==============================================================================
 from pydantic import BaseModel
 from typing import List, Optional
+
+
+class InspectDBRequest(BaseModel):
+    db_name: str
+
+
+class SettingsUpdateRequest(BaseModel):
+    api_key: Optional[str] = None
+    secret_key: Optional[str] = None
+    shioaji_env: str = "simulation"
+    db_name: str = "Shioaji.db"
+    default_start_date: str = "2024-01-01"
+    reconnect: bool = True
+
+
+@app.get("/api/settings")
+def get_settings():
+    """取得目前系統設定（不含明文 Secret Key）與連線狀態。"""
+    data = settings_service.get_public_settings()
+    data["connected"] = getattr(app.state, "api", None) is not None
+    return data
+
+
+@app.post("/api/settings/inspect-db")
+def inspect_settings_db(payload: InspectDBRequest):
+    """檢查使用者輸入的 SQLite 資料庫路徑是否有效及現有筆數。"""
+    code = os.getenv("TARGET_CODE", "TXFR1")
+    return settings_service.inspect_db(payload.db_name, code=code)
+
+
+@app.post("/api/settings")
+def update_settings(payload: SettingsUpdateRequest):
+    """儲存系統設定至 .env、初始化資料庫並視需求執行 Shioaji 熱重連。"""
+    env_mode = (payload.shioaji_env or "").strip().lower()
+    if env_mode not in ("simulation", "production"):
+        raise HTTPException(
+            status_code=400,
+            detail="運行環境必須為 simulation 或 production。",
+        )
+
+    db_name = (payload.db_name or "").strip()
+    if not db_name:
+        raise HTTPException(status_code=400, detail="資料庫路徑不可為空白。")
+
+    code = os.getenv("TARGET_CODE", "TXFR1")
+    db_check = settings_service.inspect_db(db_name, code=code)
+    if db_check["exists"] and not db_check["valid_sqlite"]:
+        raise HTTPException(
+            status_code=400,
+            detail=db_check["error"] or "指定的資料庫檔案無效。",
+        )
+
+    default_start_date = (payload.default_start_date or "").strip() or "2024-01-01"
+    if not settings_service.validate_date_str(default_start_date):
+        raise HTTPException(
+            status_code=400,
+            detail="首次同步起始日格式錯誤，請使用 YYYY-MM-DD。",
+        )
+
+    settings_service.save_env_settings(
+        {
+            "api_key": payload.api_key,
+            "secret_key": payload.secret_key,
+            "shioaji_env": env_mode,
+            "db_name": db_name,
+            "default_start_date": default_start_date,
+        }
+    )
+
+    try:
+        dfd.init_db()
+    except Exception as exc:
+        logger.exception("初始化資料庫失敗")
+        raise HTTPException(status_code=500, detail=f"初始化資料庫失敗：{exc}")
+
+    connected = getattr(app.state, "api", None) is not None
+    login_error: Optional[str] = None
+    message = "設定已儲存。"
+
+    if payload.reconnect:
+        sm.stop_scheduler()
+        old_api = getattr(app.state, "api", None)
+        if old_api is not None:
+            try:
+                old_api.logout()
+            except Exception:
+                pass
+        app.state.api = None
+        connected = False
+
+        latest = settings_service.get_public_settings()
+        if latest["needs_setup"]:
+            message = "設定已儲存（目前未填寫 Shioaji API 金鑰，以離線模式運作）。"
+        else:
+            api, err = dfd.connect_shioaji()
+            if api is not None:
+                app.state.api = api
+                sm.restart_scheduler(api)
+                connected = True
+                message = "設定已儲存，Shioaji 連線成功！"
+            else:
+                login_error = err
+                message = "設定已儲存，但 Shioaji 連線失敗，請檢查金鑰與環境設定。"
+
+    result = settings_service.get_public_settings()
+    result.update(
+        {
+            "saved": True,
+            "connected": connected,
+            "login_error": login_error,
+            "message": message,
+        }
+    )
+    return result
+
+# ==============================================================================
+# SMC Backtest & Optimization API
+# ==============================================================================
 import tx_backtest as tb
 
 class BacktestRequest(BaseModel):
