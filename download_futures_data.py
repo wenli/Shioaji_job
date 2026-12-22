@@ -1,7 +1,12 @@
+import argparse
+import datetime
 import sqlite3
 import os
 import logging
+import time
 from pathlib import Path
+from typing import Optional
+import numpy as np
 from dotenv import load_dotenv
 
 # Setup Logging
@@ -179,145 +184,327 @@ def save_to_db(df: pd.DataFrame, table_name: str, upsert: bool = False) -> int:
     finally:
         conn.close()
 
-def aggregate_kbars(df_1k: pd.DataFrame, interval: str) -> pd.DataFrame:
-    """Aggregates 1k K-bars into higher timeframes.
+STANDARD_KBAR_COLS = ['code', 'ts', 'open', 'high', 'low', 'close', 'volume']
+_AGG_RULES = {
+    'open': 'first',
+    'high': 'max',
+    'low': 'min',
+    'close': 'last',
+    'volume': 'sum',
+}
+_DAY_SESSION_START = datetime.time(8, 45)
+_DAY_SESSION_END = datetime.time(13, 45)
+_NIGHT_SESSION_START = datetime.time(15, 0)
+_NIGHT_SESSION_END = datetime.time(5, 0)
+_RESAMPLE_LOOKBACK_DAYS = 16
 
-    Args:
-        df_1k (pd.DataFrame): 1k data must have 'ts_datetime' as index and columns: open, high, low, close, volume, code.
-        interval (str): Pandas resample rule (e.g., '5min', '15min', '60min', 'D').
 
-    Returns:
-        pd.DataFrame: Aggregated K-bars.
+def _extract_datetime_index(df: pd.DataFrame) -> pd.DatetimeIndex:
+    """Returns a DatetimeIndex from df.index or timestamp columns without mutating df."""
+    if isinstance(df.index, pd.DatetimeIndex):
+        return df.index
+    if 'ts_datetime' in df.columns:
+        return pd.to_datetime(df['ts_datetime'], errors='coerce')
+    if 'ts' in df.columns:
+        return pd.to_datetime(df['ts'], errors='coerce')
+    raise ValueError("DataFrame index must be a DatetimeIndex or contain a timestamp column.")
+
+
+def _resolve_code(df: pd.DataFrame, code: Optional[str] = None) -> str:
+    if code is not None and str(code).strip() != "":
+        return str(code)
+    if 'code' in df.columns and not df.empty:
+        return str(df['code'].iloc[0])
+    return "TXFR1"
+
+
+def _format_resampled_output(df_res: pd.DataFrame, code: str, ts_fmt: str = '%Y-%m-%d %H:%M:%S') -> pd.DataFrame:
+    if df_res.empty:
+        return pd.DataFrame(columns=STANDARD_KBAR_COLS)
+    out = df_res[['open', 'high', 'low', 'close', 'volume']].copy()
+    out.index.name = 'ts'
+    out['code'] = code
+    out = out.reset_index()
+    out['ts'] = pd.to_datetime(out['ts']).dt.strftime(ts_fmt)
+    return out[STANDARD_KBAR_COLS]
+
+
+def filter_valid_1k_bars(df: pd.DataFrame) -> pd.DataFrame:
+    """Filters 1K K-bars to valid OHLCV bars inside TAIFEX day/night sessions.
+
+    TAIFEX 1K bars are labeled by bar end time:
+      - Day session:   08:46:00 ~ 13:45:00  (08:45 < t <= 13:45)
+      - Night session: 15:01:00 ~ 05:00:00  (t > 15:00 or t <= 05:00)
+
+    Does not mutate the caller's DataFrame. Returns a DataFrame indexed by
+    ascending unique DatetimeIndex with columns ['open', 'high', 'low', 'close', 'volume']
+    (plus 'code' if present in input).
     """
-    if df_1k.empty:
-        return pd.DataFrame()
+    if df is None or df.empty:
+        return pd.DataFrame(columns=['open', 'high', 'low', 'close', 'volume'])
 
-    # Define aggregation rules
-    # Note: open: first, high: max, low: min, close: last, volume: sum
-    agg_rules = {
-        'open': 'first',
-        'high': 'max',
-        'low': 'min',
-        'close': 'last',
-        'volume': 'sum'
-    }
+    dt_index = _extract_datetime_index(df)
+    has_code = 'code' in df.columns
 
-    # Resample
-    # label='left' or 'right' depending on standard. Typically Taiwan market uses closed='left', label='left' or 'right'.
-    # e.g., 08:45-08:50 labeled 08:45 OR 08:50. 
-    # Let's use closed='left', label='left' for standard aggregation.
-    resampled = df_1k.resample(interval, closed='left', label='left').agg(agg_rules)
-    
-    # Drop NaNs that occur in non-trading hours
-    resampled.dropna(subset=['open'], inplace=True)
-    
-    # Shift timestamps forward to represent interval end time (except for Daily 'D' interval)
-    if interval != 'D' and not resampled.empty:
-        shift_mins = int(''.join(filter(str.isdigit, interval)))
-        resampled.index = resampled.index + pd.Timedelta(minutes=shift_mins)
-        
-    # Restore code
-    if not df_1k.empty:
-         resampled['code'] = df_1k['code'].iloc[0]
-         
-    resampled.reset_index(inplace=True)
-    # Rename and convert to readable TIMESTAMP string
-    resampled.rename(columns={'ts_datetime': 'ts'}, inplace=True)
-    resampled['ts'] = resampled['ts'].dt.strftime('%Y-%m-%d %H:%M:%S')
-    
-    return resampled
+    work = pd.DataFrame(index=dt_index)
+    work.index.name = 'ts_datetime'
+    if has_code:
+        work['code'] = df['code'].to_numpy()
+    for col in ('open', 'high', 'low', 'close', 'volume'):
+        work[col] = pd.to_numeric(df[col], errors='coerce').to_numpy(dtype=float)
 
-def resample_60k(df: pd.DataFrame) -> pd.DataFrame:
-    """Aggregates 1k K-bars into 60k K-bars with custom Day/Night session split.
+    valid_ts = work.index.notna()
+    o = work['open'].to_numpy(dtype=float)
+    h = work['high'].to_numpy(dtype=float)
+    l = work['low'].to_numpy(dtype=float)
+    c = work['close'].to_numpy(dtype=float)
+    v = work['volume'].to_numpy(dtype=float)
 
-    Args:
-        df (pd.DataFrame): 1k data, index can be DatetimeIndex or it must contain 'ts' or 'ts_datetime' column.
-                           Columns must contain: open, high, low, close, volume, and optionally code.
+    ohlcv_ok = (
+        np.isfinite(o)
+        & np.isfinite(h)
+        & np.isfinite(l)
+        & np.isfinite(c)
+        & np.isfinite(v)
+        & (o > 0.0)
+        & (h > 0.0)
+        & (l > 0.0)
+        & (c > 0.0)
+        & (h >= l)
+        & (h >= o)
+        & (h >= c)
+        & (l <= o)
+        & (l <= c)
+        & (v >= 0.0)
+    )
 
-    Returns:
-        pd.DataFrame: Aggregated 60k K-bars sorted with standard TIMESTAMP string 'ts'.
-    """
-    if df.empty:
-        return pd.DataFrame()
+    work = work.loc[valid_ts & ohlcv_ok]
+    if work.empty:
+        cols = ['code', 'open', 'high', 'low', 'close', 'volume'] if has_code else ['open', 'high', 'low', 'close', 'volume']
+        return pd.DataFrame(columns=cols)
 
-    # 1. Ensure df has DatetimeIndex
-    if not isinstance(df.index, pd.DatetimeIndex):
-        df = df.copy()
-        if 'ts_datetime' in df.columns:
-            df.index = pd.to_datetime(df['ts_datetime'])
-        elif 'ts' in df.columns:
-            df.index = pd.to_datetime(df['ts'])
-        else:
-            raise ValueError("DataFrame index must be a DatetimeIndex or contain a timestamp column.")
+    times = work.index.time
+    wd = work.index.dayofweek  # Mon=0 .. Sun=6
+    day_mask = (wd <= 4) & (times > _DAY_SESSION_START) & (times <= _DAY_SESSION_END)
+    night_eve_mask = (wd <= 4) & (times > _NIGHT_SESSION_START)
+    night_morn_mask = (wd >= 1) & (wd <= 5) & (times <= _NIGHT_SESSION_END)
+    work = work.loc[day_mask | night_eve_mask | night_morn_mask]
+    if work.empty:
+        cols = ['code', 'open', 'high', 'low', 'close', 'volume'] if has_code else ['open', 'high', 'low', 'close', 'volume']
+        return pd.DataFrame(columns=cols)
 
-    # Preserve code before doing modifications
-    code = df['code'].iloc[0] if 'code' in df.columns and not df.empty else "TXFR1"
+    work = work.sort_index()
+    work = work[~work.index.duplicated(keep='last')]
+    work['volume'] = work['volume'].astype('int64')
+    return work
 
-    # 2. Filter out K-bars where open is 0 or NaN
-    df = df.dropna(subset=['open', 'high', 'low', 'close'])
-    df = df[df['open'] != 0]
 
-    if df.empty:
-        return pd.DataFrame()
+def _resample_session_bars(
+    df_clean: pd.DataFrame,
+    freq: str,
+    shift_minutes: int,
+    day_offset: Optional[str] = None,
+) -> pd.DataFrame:
+    """Resamples valid end-time-labeled 1K bars separately for day and night sessions."""
+    if df_clean.empty:
+        return pd.DataFrame(columns=['open', 'high', 'low', 'close', 'volume'])
 
-    # 3. Split into Day and Night sessions
-    import datetime
-    times = df.index.time
-    # Day Session: 08:45 ~ 14:00 (inclusive of both)
-    day_mask = (times >= datetime.time(8, 45)) & (times <= datetime.time(14, 0))
-    # Night Session: 15:00 ~ 23:59 and 00:00 ~ 08:44 (which is >= 15:00 or < 08:45)
-    night_mask = (times >= datetime.time(15, 0)) | (times < datetime.time(8, 45))
+    times = df_clean.index.time
+    day_mask = (times > _DAY_SESSION_START) & (times <= _DAY_SESSION_END)
+    night_mask = (times > _NIGHT_SESSION_START) | (times <= _NIGHT_SESSION_END)
 
-    df_day = df[day_mask]
-    df_night = df[night_mask]
+    ohlcv_cols = ['open', 'high', 'low', 'close', 'volume']
+    df_day = df_clean.loc[day_mask, ohlcv_cols]
+    df_night = df_clean.loc[night_mask, ohlcv_cols]
 
-    # Aggregation rules
-    agg_rules = {
-        'open': 'first',
-        'high': 'max',
-        'low': 'min',
-        'close': 'last',
-        'volume': 'sum'
-    }
-
-    # 4. Resample Day Session
+    parts = []
     if not df_day.empty:
-        df_day_res = df_day.resample("60min", closed="left", label="left", offset="45min").agg(agg_rules)
+        day_kwargs = dict(closed='right', label='left')
+        if day_offset:
+            day_kwargs['offset'] = day_offset
+        df_day_res = df_day.resample(freq, **day_kwargs).agg(_AGG_RULES)
         df_day_res.dropna(subset=['open'], inplace=True)
-        df_day_res.index = df_day_res.index + pd.Timedelta(minutes=60)
-    else:
-        df_day_res = pd.DataFrame()
+        if not df_day_res.empty:
+            df_day_res.index = df_day_res.index + pd.Timedelta(minutes=shift_minutes)
+            parts.append(df_day_res)
 
-    # 5. Resample Night Session
     if not df_night.empty:
-        df_night_res = df_night.resample("60min", closed="left", label="left").agg(agg_rules)
+        df_night_res = df_night.resample(freq, closed='right', label='left').agg(_AGG_RULES)
         df_night_res.dropna(subset=['open'], inplace=True)
-        df_night_res.index = df_night_res.index + pd.Timedelta(minutes=60)
-    else:
-        df_night_res = pd.DataFrame()
+        if not df_night_res.empty:
+            df_night_res.index = df_night_res.index + pd.Timedelta(minutes=shift_minutes)
+            parts.append(df_night_res)
 
-    # 6. Combine, Sort, and Format Output
-    if df_day_res.empty and df_night_res.empty:
-        return pd.DataFrame()
+    if not parts:
+        return pd.DataFrame(columns=ohlcv_cols)
 
-    res = pd.concat([df_day_res, df_night_res]).sort_index()
+    return pd.concat(parts).sort_index()
 
-    # Restore code
-    res['code'] = code
 
-    # Reset Index to convert index to 'ts' column in '%Y-%m-%d %H:%M:%S' format
-    res.reset_index(inplace=True)
-    res.rename(columns={'ts_datetime': 'ts', 'index': 'ts'}, inplace=True)
-    res['ts'] = res['ts'].dt.strftime('%Y-%m-%d %H:%M:%S')
+def aggregate_kbars(df_1k: pd.DataFrame, interval: str) -> pd.DataFrame:
+    """Aggregates end-time-labeled 1K K-bars into higher timeframes.
 
-    # Keep only the target columns
-    cols = ['code', 'ts', 'open', 'high', 'low', 'close', 'volume']
-    res = res[cols]
+    Uses closed='right', label='left' shifted forward by interval minutes so
+    (08:45, 08:50] (i.e. 08:46..08:50) aggregates into the 08:50:00 bar,
+    matching TAIFEX / SKCOM conventions.
 
-    return res
+    Dispatches '30min', '60min', and 'D' to session-aware resamplers.
+    """
+    if df_1k is None or df_1k.empty:
+        return pd.DataFrame(columns=STANDARD_KBAR_COLS)
+
+    code = _resolve_code(df_1k)
+    df_clean = filter_valid_1k_bars(df_1k)
+    if df_clean.empty:
+        return pd.DataFrame(columns=STANDARD_KBAR_COLS)
+
+    if interval == '30min':
+        return resample_30k(df_clean, code=code)
+    if interval == '60min':
+        return resample_60k(df_clean, code=code)
+    if interval == 'D':
+        return resample_1d(df_clean, code=code)
+
+    resampled = df_clean[['open', 'high', 'low', 'close', 'volume']].resample(
+        interval, closed='right', label='left'
+    ).agg(_AGG_RULES)
+    resampled.dropna(subset=['open'], inplace=True)
+
+    digits = ''.join(filter(str.isdigit, interval))
+    if digits and not resampled.empty:
+        resampled.index = resampled.index + pd.Timedelta(minutes=int(digits))
+
+    return _format_resampled_output(resampled, code)
+
+
+def resample_30k(df: pd.DataFrame, code: Optional[str] = None) -> pd.DataFrame:
+    """Aggregates 1K K-bars into 30K K-bars aligned to TAIFEX sessions.
+
+    Day session (08:46~13:45) uses offset='15min' -> 09:15, 09:45, ..., 13:45.
+    Night session (15:01~05:00) aligns on :00/:30 -> 15:30, 16:00, ..., 05:00.
+    """
+    if df is None or df.empty:
+        return pd.DataFrame(columns=STANDARD_KBAR_COLS)
+
+    code_val = _resolve_code(df, code)
+    df_clean = filter_valid_1k_bars(df)
+    if df_clean.empty:
+        return pd.DataFrame(columns=STANDARD_KBAR_COLS)
+
+    res = _resample_session_bars(df_clean, freq='30min', shift_minutes=30, day_offset='15min')
+    return _format_resampled_output(res, code_val)
+
+
+def resample_60k(df: pd.DataFrame, code: Optional[str] = None) -> pd.DataFrame:
+    """Aggregates 1K K-bars into 60K K-bars aligned to TAIFEX sessions.
+
+    Day session (08:46~13:45) uses offset='45min' -> 09:45, 10:45, 11:45, 12:45, 13:45.
+    Night session (15:01~05:00) aligns on the hour -> 16:00, ..., 00:00, ..., 05:00.
+    """
+    if df is None or df.empty:
+        return pd.DataFrame(columns=STANDARD_KBAR_COLS)
+
+    code_val = _resolve_code(df, code)
+    df_clean = filter_valid_1k_bars(df)
+    if df_clean.empty:
+        return pd.DataFrame(columns=STANDARD_KBAR_COLS)
+
+    res = _resample_session_bars(df_clean, freq='60min', shift_minutes=60, day_offset='45min')
+    return _format_resampled_output(res, code_val)
+
+
+def resample_1d(df: pd.DataFrame, code: Optional[str] = None) -> pd.DataFrame:
+    """Aggregates 1K K-bars into TAIFEX full trading-day 1D bars.
+
+    Each trading day combines the previous night session (15:01~05:00) with
+    the following available day session (08:46~13:45), naturally handling
+    weekends and national holidays without creating Saturday/orphan 1D bars.
+
+    A trailing night session that has not yet connected to a day session is
+    omitted (no speculative future trading date). Once the day session begins,
+    that day's 1D bar is emitted and updated via upsert until 13:45 close.
+    """
+    if df is None or df.empty:
+        return pd.DataFrame(columns=STANDARD_KBAR_COLS)
+
+    code_val = _resolve_code(df, code)
+    df_clean = filter_valid_1k_bars(df)
+    if df_clean.empty:
+        return pd.DataFrame(columns=STANDARD_KBAR_COLS)
+
+    idx = df_clean.index
+    times = idx.time
+    day_mask = (times > _DAY_SESSION_START) & (times <= _DAY_SESSION_END)
+    if not day_mask.any():
+        return pd.DataFrame(columns=STANDARD_KBAR_COLS)
+
+    day_dates = pd.DatetimeIndex(idx[day_mask].normalize().unique()).sort_values()
+
+    trading_dates = pd.Series(pd.NaT, index=idx, dtype='datetime64[ns]')
+    trading_dates.iloc[day_mask] = idx[day_mask].normalize()
+
+    night_evening_mask = times > _NIGHT_SESSION_START
+    night_morning_mask = times <= _NIGHT_SESSION_END
+
+    for mask, day_shift in ((night_evening_mask, 1), (night_morning_mask, 0)):
+        if not mask.any():
+            continue
+        min_targets = idx[mask].normalize() + pd.Timedelta(days=day_shift)
+        positions = day_dates.searchsorted(min_targets, side='left')
+        valid_pos = positions < len(day_dates)
+        if valid_pos.any():
+            mask_indices = np.flatnonzero(mask)[valid_pos]
+            trading_dates.iloc[mask_indices] = day_dates[positions[valid_pos]]
+
+    valid_td = trading_dates.notna().to_numpy()
+    if not valid_td.any():
+        return pd.DataFrame(columns=STANDARD_KBAR_COLS)
+
+    grouped = (
+        df_clean.loc[valid_td, ['open', 'high', 'low', 'close', 'volume']]
+        .groupby(trading_dates.iloc[valid_td].to_numpy(), sort=True)
+        .agg(_AGG_RULES)
+    )
+    grouped.index = pd.DatetimeIndex(grouped.index)
+    return _format_resampled_output(grouped, code_val, ts_fmt='%Y-%m-%d 00:00:00')
+
+
+def load_1k_from_db(
+    code: str,
+    start_ts: Optional[str] = None,
+    end_ts: Optional[str] = None,
+) -> pd.DataFrame:
+    """Loads 1K bars for a contract from SQLite ordered chronologically."""
+    conn = get_db_connection()
+    try:
+        clauses = ["code = ?"]
+        params: list = [str(code)]
+        if start_ts:
+            clauses.append("ts >= ?")
+            params.append(str(start_ts))
+        if end_ts:
+            clauses.append("ts <= ?")
+            params.append(str(end_ts))
+        sql = f"""
+            SELECT code, ts, open, high, low, close, volume
+            FROM futures1k
+            WHERE {' AND '.join(clauses)}
+            ORDER BY ts ASC
+        """
+        df = pd.read_sql_query(sql, conn, params=params)
+    finally:
+        conn.close()
+
+    if df.empty:
+        return pd.DataFrame(columns=['code', 'open', 'high', 'low', 'close', 'volume'])
+
+    df['ts_datetime'] = pd.to_datetime(df['ts'], errors='coerce')
+    df = df.set_index('ts_datetime')
+    return df[['code', 'ts', 'open', 'high', 'low', 'close', 'volume']]
+
 
 def download_kbars(api, contract, start_date: str, end_date: str) -> dict:
-    """Downloads 1k K-bars, aggregates to higher timeframes, and saves all to DB.
+    """Downloads 1k K-bars, filters valid trading sessions, aggregates HTFs, and upserts all to DB.
 
     Args:
         api (shioaji.Shioaji): Logged in Shioaji client.
@@ -326,59 +513,69 @@ def download_kbars(api, contract, start_date: str, end_date: str) -> dict:
         end_date (str): End date in YYYY-MM-DD.
 
     Returns:
-        dict: Summary of inserted row counts per interval.
+        dict: Summary of upserted row counts per interval.
     """
     code = contract.code
     logger.info(f"Downloading 1k K-bars for {code} from {start_date} to {end_date}...")
 
     try:
         kbars = api.kbars(contract=contract, start=start_date, end=end_date)
-        
+
         if not kbars or not hasattr(kbars, 'ts') or len(kbars.ts) == 0:
             logger.warning(f"No data returned for {code}.")
             return {}
 
-        # 1. Create 1k DataFrame
-        # Map Shioaji capitalized keys to lowercase for DB compatibility
-        df_1k = pd.DataFrame({
+        # 1. Create and sanitize 1k DataFrame
+        df_1k_raw = pd.DataFrame({
             'ts': kbars.ts,
             'open': kbars.Open,
             'high': kbars.High,
             'low': kbars.Low,
             'close': kbars.Close,
-            'volume': kbars.Volume
+            'volume': kbars.Volume,
         })
-        df_1k['code'] = code
+        df_1k_raw['code'] = code
+        df_1k_raw['ts_datetime'] = pd.to_datetime(df_1k_raw['ts'], unit='ns')
+        df_1k_raw.set_index('ts_datetime', inplace=True)
 
-        # Convert ts to datetime index for resampling
-        df_1k['ts_datetime'] = pd.to_datetime(df_1k['ts'], unit='ns')
-        df_1k.set_index('ts_datetime', inplace=True)
+        df_1k_valid = filter_valid_1k_bars(df_1k_raw)
+        if df_1k_valid.empty:
+            logger.warning(f"No valid in-session 1K bars returned for {code}.")
+            return {}
 
-        # 2. Save 1k directly
+        # 2. Upsert clean 1k bars
         stats = {}
-        df_1k_save = df_1k.copy()
-        df_1k_save.reset_index(inplace=True)
-        df_1k_save['ts'] = df_1k_save['ts_datetime'].dt.strftime('%Y-%m-%d %H:%M:%S')
-        inserted_1k = save_to_db(df_1k_save, "futures1k")
-        stats["1k"] = inserted_1k
-        
-        # 3. Aggregate and Save others
-        intervals = {
-            "5k": "5min",
-            "15k": "15min",
-            "30k": "30min",
-            "60k": "60min",
-            "1d": "D"
-        }
+        df_1k_save = _format_resampled_output(df_1k_valid, code)
+        stats["1k"] = save_to_db(df_1k_save, "futures1k", upsert=True)
 
-        for name, rule in intervals.items():
+        # 3. Reload a 16-calendar-day lookback window from SQLite so cross-midnight,
+        #    cross-weekend, and cross-holiday (including Lunar New Year) night sessions
+        #    are included when aggregating HTFs.
+        start_dt = pd.to_datetime(start_date)
+        lookback_start = (start_dt - pd.Timedelta(days=_RESAMPLE_LOOKBACK_DAYS)).strftime('%Y-%m-%d 00:00:00')
+        end_bound = f"{end_date} 23:59:59"
+        df_window = load_1k_from_db(code, start_ts=lookback_start, end_ts=end_bound)
+        if df_window.empty:
+            df_window = df_1k_valid
+        else:
+            df_window = filter_valid_1k_bars(df_window)
+
+        cutoff_ts = f"{start_date} 00:00:00"
+        resamplers = (
+            ("5k", lambda d: aggregate_kbars(d, "5min")),
+            ("15k", lambda d: aggregate_kbars(d, "15min")),
+            ("30k", lambda d: resample_30k(d, code=code)),
+            ("60k", lambda d: resample_60k(d, code=code)),
+            ("1d", lambda d: resample_1d(d, code=code)),
+        )
+
+        for name, fn in resamplers:
             logger.info(f"Aggregating to {name}...")
-            if name == "60k":
-                df_agg = resample_60k(df_1k)
-            else:
-                df_agg = aggregate_kbars(df_1k, rule)
-            inserted = save_to_db(df_agg, f"futures{name}")
-            stats[name] = inserted
+            df_agg = fn(df_window)
+            if not df_agg.empty:
+                # Never overwrite older bars on the left boundary of the lookback window
+                df_agg = df_agg[df_agg['ts'] >= cutoff_ts]
+            stats[name] = save_to_db(df_agg, f"futures{name}", upsert=True)
 
         logger.info(f"Sync Stats for {code}: {stats}")
         return stats
@@ -386,6 +583,113 @@ def download_kbars(api, contract, start_date: str, end_date: str) -> dict:
     except Exception as e:
         logger.error(f"Download/Aggregation pipeline failed for {code}: {e}")
         return {}
+
+
+def backup_database(db_path: str) -> str:
+    """Creates a timestamped backup of the SQLite database using the online backup API."""
+    src_path = Path(db_path)
+    if not src_path.exists():
+        raise FileNotFoundError(f"Database file not found: {src_path}")
+
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_path = src_path.with_name(f"{src_path.stem}_backup_{stamp}{src_path.suffix}")
+    src_conn = sqlite3.connect(str(src_path), timeout=30.0)
+    dst_conn = sqlite3.connect(str(backup_path), timeout=30.0)
+    try:
+        src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+    logger.info(f"Database backup created: {backup_path}")
+    return str(backup_path)
+
+
+def rebuild_higher_timeframes(
+    code: Optional[str] = None,
+    clean_1k: bool = True,
+    create_backup: bool = True,
+) -> dict:
+    """Rebuilds futures5k/15k/30k/60k/1d from futures1k, optionally cleaning invalid 1K rows."""
+    db_path = reload_db_name()
+    backup_path = backup_database(db_path) if create_backup else None
+
+    conn = get_db_connection()
+    removed_1k = {}
+    counts = {}
+    try:
+        cur = conn.cursor()
+        if code:
+            target_codes = [str(code)]
+        else:
+            target_codes = [
+                str(r[0]) for r in cur.execute("SELECT DISTINCT code FROM futures1k ORDER BY code").fetchall()
+            ]
+
+        for sym in target_codes:
+            raw_df = pd.read_sql_query(
+                "SELECT code, ts, open, high, low, close, volume FROM futures1k WHERE code = ? ORDER BY ts ASC",
+                conn,
+                params=(sym,),
+            )
+            if raw_df.empty:
+                removed_1k[sym] = 0
+                counts[sym] = {"1k": 0, "5k": 0, "15k": 0, "30k": 0, "60k": 0, "1d": 0}
+                continue
+
+            valid_df = filter_valid_1k_bars(raw_df)
+            valid_ts_set = set(valid_df.index.strftime('%Y-%m-%d %H:%M:%S'))
+            raw_ts_parsed = pd.to_datetime(raw_df['ts'], errors='coerce')
+            bad_rows = []
+            for raw_ts, parsed_ts in zip(raw_df['ts'].tolist(), raw_ts_parsed.tolist()):
+                norm_ts = parsed_ts.strftime('%Y-%m-%d %H:%M:%S') if pd.notna(parsed_ts) else None
+                if norm_ts not in valid_ts_set:
+                    bad_rows.append((sym, str(raw_ts)))
+
+            removed_count = 0
+            if clean_1k and bad_rows:
+                cur.executemany("DELETE FROM futures1k WHERE code = ? AND ts = ?", bad_rows)
+                removed_count = len(bad_rows)
+                logger.info(f"Removed {removed_count} invalid/out-of-session 1K bar(s) for {sym}.")
+            removed_1k[sym] = removed_count
+
+            rebuilt = {
+                "5k": aggregate_kbars(valid_df, "5min"),
+                "15k": aggregate_kbars(valid_df, "15min"),
+                "30k": resample_30k(valid_df, code=sym),
+                "60k": resample_60k(valid_df, code=sym),
+                "1d": resample_1d(valid_df, code=sym),
+            }
+
+            sym_counts = {"1k": len(valid_df)}
+            for tf, df_tf in rebuilt.items():
+                table = f"futures{tf}"
+                cur.execute(f"DELETE FROM {table} WHERE code = ?", (sym,))
+                if not df_tf.empty:
+                    rows = [
+                        (str(c), str(t), float(o), float(h), float(l), float(cl), int(v))
+                        for c, t, o, h, l, cl, v in df_tf[STANDARD_KBAR_COLS].itertuples(index=False, name=None)
+                    ]
+                    cur.executemany(
+                        f"INSERT INTO {table} (code, ts, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        rows,
+                    )
+                sym_counts[tf] = len(df_tf)
+                logger.info(f"Rebuilt {table} for {sym}: {len(df_tf)} rows.")
+
+            conn.commit()
+            counts[sym] = sym_counts
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    return {
+        "db_path": db_path,
+        "backup_path": backup_path,
+        "removed_1k": removed_1k,
+        "counts": counts,
+    }
 
 import shioaji as sj
 
@@ -454,7 +758,165 @@ def sync_to_latest(api, contract) -> dict:
     
     return download_kbars(api, contract, start_date, end_date)
 
+def refetch_1k_range(
+    start_date: str,
+    end_date: str,
+    code: Optional[str] = None,
+    chunk_days: int = 30,
+    rebuild: bool = True,
+    create_backup: bool = True,
+    api=None,
+) -> dict:
+    """Re-downloads historical 1K bars from Shioaji in safe chunks and upserts them into DB.
+
+    Args:
+        start_date: Inclusive start date (YYYY-MM-DD).
+        end_date: Inclusive end date (YYYY-MM-DD).
+        code: Contract code (defaults to TARGET_CODE or 'TXFR1').
+        chunk_days: Number of calendar days per API request chunk.
+        rebuild: If True, rebuilds 5k/15k/30k/60k/1d after refetch completes.
+        create_backup: If True, creates one online SQLite backup before modifying DB.
+        api: Optional pre-logged-in Shioaji client (useful for tests).
+    """
+    target_code = str(code or os.getenv("TARGET_CODE", "TXFR1")).strip() or "TXFR1"
+    start_dt = pd.Timestamp(start_date).normalize()
+    end_dt = pd.Timestamp(end_date).normalize()
+    if start_dt > end_dt:
+        raise ValueError(f"start_date ({start_date}) must be <= end_date ({end_date}).")
+    if chunk_days < 1:
+        raise ValueError("chunk_days must be >= 1.")
+
+    db_path = reload_db_name()
+    backup_path = backup_database(db_path) if create_backup else None
+
+    owns_api = False
+    if api is None:
+        api, err = connect_shioaji()
+        if api is None:
+            raise RuntimeError(f"Shioaji login failed: {err}")
+        owns_api = True
+
+    chunks = []
+    upserted_1k = 0
+    try:
+        txf = api.Contracts.Futures.TXF
+        contract = getattr(txf, target_code) if hasattr(txf, target_code) else txf.TXFR1
+        contract_code = str(getattr(contract, "code", target_code))
+
+        cur_start = start_dt
+        chunk_idx = 0
+        while cur_start <= end_dt:
+            cur_end = min(cur_start + pd.Timedelta(days=chunk_days - 1), end_dt)
+            c_start = cur_start.strftime("%Y-%m-%d")
+            c_end = cur_end.strftime("%Y-%m-%d")
+            chunk_idx += 1
+            logger.info(f"[Refetch {chunk_idx}] Fetching {contract_code} 1K: {c_start} ~ {c_end}...")
+
+            kbars = api.kbars(contract=contract, start=c_start, end=c_end)
+            if not kbars or not hasattr(kbars, "ts") or len(kbars.ts) == 0:
+                logger.warning(f"[Refetch {chunk_idx}] Empty response for {c_start} ~ {c_end} (keeping existing rows).")
+                chunks.append({"start": c_start, "end": c_end, "raw": 0, "valid": 0, "upserted": 0})
+            else:
+                df_raw = pd.DataFrame({
+                    "ts": kbars.ts,
+                    "open": kbars.Open,
+                    "high": kbars.High,
+                    "low": kbars.Low,
+                    "close": kbars.Close,
+                    "volume": kbars.Volume,
+                })
+                df_raw["code"] = contract_code
+                df_raw["ts_datetime"] = pd.to_datetime(df_raw["ts"], unit="ns")
+                df_raw.set_index("ts_datetime", inplace=True)
+
+                df_valid = filter_valid_1k_bars(df_raw)
+                df_save = _format_resampled_output(df_valid, contract_code)
+                n_upserted = save_to_db(df_save, "futures1k", upsert=True)
+                upserted_1k += n_upserted
+                chunks.append({
+                    "start": c_start,
+                    "end": c_end,
+                    "raw": len(df_raw),
+                    "valid": len(df_valid),
+                    "upserted": n_upserted,
+                })
+                logger.info(
+                    f"[Refetch {chunk_idx}] {c_start} ~ {c_end}: raw={len(df_raw)}, valid={len(df_valid)}, upserted={n_upserted}"
+                )
+
+            cur_start = cur_end + pd.Timedelta(days=1)
+            if cur_start <= end_dt and owns_api:
+                time.sleep(0.3)
+    finally:
+        if owns_api and api is not None:
+            try:
+                api.logout()
+            except Exception as e:
+                logger.warning(f"Shioaji logout warning: {e}")
+
+    rebuild_summary = None
+    if rebuild:
+        rebuild_summary = rebuild_higher_timeframes(
+            code=contract_code,
+            clean_1k=True,
+            create_backup=False,
+        )
+
+    return {
+        "db_path": db_path,
+        "backup_path": backup_path,
+        "code": contract_code,
+        "start_date": start_dt.strftime("%Y-%m-%d"),
+        "end_date": end_dt.strftime("%Y-%m-%d"),
+        "chunks": chunks,
+        "upserted_1k": upserted_1k,
+        "rebuild_summary": rebuild_summary,
+    }
+
+
 if __name__ == "__main__":
-    logger.info("Starting Database Initialization...")
-    init_db()
-    logger.info("Finished.")
+    parser = argparse.ArgumentParser(description="Shioaji futures K-bar downloader and resampler")
+    parser.add_argument("--rebuild", action="store_true", help="Rebuild 5k/15k/30k/60k/1d from futures1k")
+    parser.add_argument("--refetch", nargs=2, metavar=("START", "END"), default=None, help="Refetch historical 1K bars from Shioaji (upsert) and rebuild HTFs")
+    parser.add_argument("--chunk-days", type=int, default=30, help="Calendar days per API chunk for --refetch (default: 30)")
+    parser.add_argument("--code", default=None, help="Optional contract code filter for --rebuild / --refetch")
+    parser.add_argument("--keep-invalid-1k", action="store_true", help="Do not delete out-of-session/invalid rows from futures1k")
+    parser.add_argument("--no-backup", action="store_true", help="Skip creating a backup before --rebuild / --refetch")
+    args = parser.parse_args()
+
+    if args.refetch:
+        logger.info("Starting Historical 1K Refetch + HTF Rebuild...")
+        init_db()
+        summary = refetch_1k_range(
+            args.refetch[0],
+            args.refetch[1],
+            code=args.code,
+            chunk_days=args.chunk_days,
+            rebuild=True,
+            create_backup=not args.no_backup,
+        )
+        print(f"DB Path: {summary['db_path']}")
+        print(f"Backup Path: {summary['backup_path']}")
+        print(f"Code: {summary['code']} | Range: {summary['start_date']} ~ {summary['end_date']}")
+        print(f"Chunks: {len(summary['chunks'])} | Upserted 1K: {summary['upserted_1k']}")
+        if summary["rebuild_summary"]:
+            print(f"Removed invalid 1K rows: {summary['rebuild_summary']['removed_1k']}")
+            print(f"Rebuilt counts: {summary['rebuild_summary']['counts']}")
+        logger.info("Refetch + Rebuild Finished.")
+    elif args.rebuild:
+        logger.info("Starting Higher-Timeframe Rebuild...")
+        init_db()
+        summary = rebuild_higher_timeframes(
+            code=args.code,
+            clean_1k=not args.keep_invalid_1k,
+            create_backup=not args.no_backup,
+        )
+        print(f"DB Path: {summary['db_path']}")
+        print(f"Backup Path: {summary['backup_path']}")
+        print(f"Removed 1K rows: {summary['removed_1k']}")
+        print(f"Rebuilt counts: {summary['counts']}")
+        logger.info("Rebuild Finished.")
+    else:
+        logger.info("Starting Database Initialization...")
+        init_db()
+        logger.info("Finished.")

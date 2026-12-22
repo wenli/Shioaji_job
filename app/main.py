@@ -1795,7 +1795,7 @@ class RealTimeQuoteStreamer:
                 df_db_save = df_combined.copy()
                 df_db_save['ts'] = df_db_save['datetime'].dt.strftime('%Y-%m-%d %H:%M:%S')
                 df_db_save['code'] = contract.code
-                await asyncio.to_thread(dfd.save_to_db, df_db_save, "futures1k")
+                await asyncio.to_thread(dfd.save_to_db, df_db_save, "futures1k", True)
                 
                 logger.info(f"🔄 [Gap Recovery] 成功回補 {len(df_combined)} 根 1K K線 (範圍: {start_dt} ~ {end_dt})")
                 await manager.broadcast({
