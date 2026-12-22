@@ -22,8 +22,9 @@
 ## 🌟 核心功能亮點
 
 ### 1. 🗂️ 多週期數據下載與台北時區對齊
-* 下載 Shioaji 原生 **1K** 台指期分線並自動聚合為 **5K、15K、30K、60K、1D** 儲存於 SQLite（`download_futures_data.py`）。
-* **60K 分盤聚合**：採日盤（`08:45–13:45`）與夜盤（`15:00–05:00`）獨立 Resample，確保開盤首分鐘資訊不遺漏。
+* 下載 Shioaji 原生 **1K** 台指期分線（結束時間標記：日盤 `08:46–13:45`、夜盤 `15:01–05:00`），自動過濾價格異常、休市空棒與週末演練測試棒，並以 `closed='right'` 嚴格聚合為 **5K、15K、30K、60K、1D**（消除收盤幽靈棒），儲存於 SQLite（`download_futures_data.py`）。
+* **期交所分盤與交易日對齊**：`30K` 日盤採 `offset='15min'`（`09:15–13:45`）、`60K` 日盤採 `offset='45min'`（`09:45–13:45`），`1D` 按台指期全盤交易日（前日夜盤 `15:01–05:00` ＋ 當日日盤 `08:46–13:45`）聚合，自動跨週末與國定連假、不產生週六虛擬日 K。
+* **盤中 `upsert` 覆寫與 16 天回撈窗格**：每分鐘同步採 `ON CONFLICT DO UPDATE` 覆寫未收盤殘棒，並回撈 16 天 `1K` 重算高週期（涵蓋連假夜盤），確保盤中與歷史數據完整一致。
 * **台北時區 (`Asia/Taipei`, UTC+8) 強制防護**：前後端統一固定台北時間解析與格式化，避免跨時區瀏覽器造成 K 線座標偏移。
 
 ### 2. 📡 OB 觸及即時雷達：回測 (`/smc_backtest`) 與即時終端 (`/live`)
@@ -97,6 +98,17 @@ DEFAULT_START_DATE=2024-01-01
 TARGET_CODE=TXFR1
 ```
 
+### 資料維護與修復指令（選用）
+若舊資料庫曾存有錯位高週期、休市空棒或盤中殘缺 `1K` 棒，可執行以下指令（皆會自動先備份 SQLite 資料庫）：
+
+```bash
+# 清除異常/休市 1K 棒，並由既有 futures1k 重新計算 5K～1D
+python download_futures_data.py --rebuild
+
+# 分段向 Shioaji 重抓指定區間權威 1K（每 30 天一段，upsert 覆寫）並自動重建 5K～1D
+python download_futures_data.py --refetch 2025-01-01 2026-12-22
+```
+
 ### 啟動後頁面入口
 
 | 網址 | 頁面說明 |
@@ -125,7 +137,7 @@ TARGET_CODE=TXFR1
 * `app/realtime/ob_radar_live.py` - OB 雷達即時狀態機與多週期暖機引擎（`OBRadarLiveEngine`）。
 * `app/realtime/live_bars.py` - 即時 1K K 棒建構與伺服器對帳純邏輯。
 * `tx_backtest.py` - ORB 回測核心（`ORBBacktestSimulator`）、網格最佳化器、盤別 VWAP 與即時 ORB 狀態計算。
-* `download_futures_data.py` - Shioaji 歷史 K 線下載與多週期 Resample 模組。
+* `download_futures_data.py` - Shioaji 歷史 K 線下載、TAIFEX 分盤／交易日重採樣（`closed='right'`）、`upsert` 入庫與 `--rebuild` / `--refetch` 維運工具。
 * `scheduler_manager.py` - `APScheduler` 定時資料同步排程管理器。
 * `frontend/dashboard.html` - 主控制面盤（`/`）。
 * `frontend/history_explorer.html` - 期貨歷史資料查詢頁面（`/history`）。
